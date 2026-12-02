@@ -1,15 +1,19 @@
 # Vendored Helm dependencies - build output, not a deliverable. Regenerated
-# by `helm dependency build`/`update`.
+# by `helm dependency update`.
 **/charts/*.tgz
 
-# .ci/test-charts/* wrappers are never published and exist ONLY to give
-# helm-unittest something installable for a library chart (see the comment
-# in .ci/test-charts/common-test/Chart.yaml). Chart.lock is deliberately NOT
-# committed here, unlike a real chart's: these wrappers always want the
-# CURRENT common version, re-resolved with `helm dependency update` on every
-# run, not a version pinned at whatever commit the lock was last generated
-# in. A committed lock just goes stale the next time common is released.
-.ci/test-charts/*/Chart.lock
+# Chart.lock is deliberately NOT committed for ANY chart here, app chart or
+# test wrapper alike. Every chart depending on `common` declares a RANGE
+# (">=0.1.0"), not a pin - see charts/apprise/Chart.yaml's own comment - so
+# a committed lock pinning one exact resolved version goes stale the moment
+# common releases again, and worse, 404s outright once that exact version
+# is ever deleted from the registry (confirmed: deleting superseded common
+# versions broke every dependent chart's `helm dependency build` in CI,
+# because a lock records an exact version regardless of the range in
+# Chart.yaml). `helm dependency update` in every CI step and script
+# re-resolves against whichever common version is CURRENT on every run,
+# which is the whole point of a range dependency.
+**/Chart.lock
 
 # helm-unittest snapshot update scratch, Helm lint/template scratch output.
 *.tgz.tmp

@@ -82,7 +82,13 @@ jobs:
           version: ${{ env.HELM_VERSION }}
 
       - name: Build chart dependencies
-        run: helm dependency build "charts/${{ matrix.chart }}"
+        # `update`, NOT `build` - every chart depending on `common` declares
+        # a RANGE (">=0.1.0"), not a pin, and Chart.lock is gitignored for
+        # exactly this reason (see .gitignore's own comment): resolving
+        # against whatever is committed would pin an exact version that
+        # goes stale the moment common releases again, or 404s outright if
+        # that exact version is ever deleted from the registry.
+        run: helm dependency update "charts/${{ matrix.chart }}"
 
       - name: helm lint
         run: helm lint "charts/${{ matrix.chart }}"

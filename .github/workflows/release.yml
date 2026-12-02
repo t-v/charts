@@ -150,7 +150,11 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
 
-      - run: helm dependency build "charts/${{ matrix.chart }}"
+      # `update`, NOT `build` - Chart.lock is gitignored for every chart
+      # here (see .gitignore), so there is nothing for `build` to resolve
+      # from. `update` re-resolves the dependency RANGE in Chart.yaml
+      # against whichever `common` version is current right now.
+      - run: helm dependency update "charts/${{ matrix.chart }}"
 
       - run: helm package "charts/${{ matrix.chart }}" --destination /tmp/pkg
 
@@ -222,7 +226,7 @@ jobs:
       - name: Package with the prerelease version (working tree, uncommitted Chart.yaml edit)
         run: |
           chart="${{ steps.ver.outputs.chart }}"
-          helm dependency build "charts/$chart"
+          helm dependency update "charts/$chart"
           sed -i "0,/^version:[[:space:]]*.*/{s/^version:[[:space:]]*.*/version: ${{ steps.ver.outputs.version }}/}" \
             "charts/$chart/Chart.yaml"
           helm package "charts/$chart" --destination /tmp/pkg

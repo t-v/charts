@@ -26,7 +26,7 @@ scripts/                 bump-versions.sh and shared shell helpers
 | `values.yaml` | annotated with `helm-docs` (`# --`) and `helm-schema` (`# @schema`) comments | hand-written |
 | `values.schema.json` | generated | `helm-schema`, checked in CI with `--check` |
 | `README.md` | generated | `helm-docs`, checked in CI by diffing `--dry-run` output |
-| `Chart.lock` + vendored `charts/*.tgz` | generated | `helm dependency build`, for any chart depending on `common` |
+| `Chart.lock` + vendored `charts/*.tgz` | generated, **never committed** | `helm dependency update`, for any chart depending on `common` - see the note on `Chart.lock` below |
 | `tests/*.yaml` (app charts) or a `.ci/test-charts/<name>-test/` wrapper (library charts) | hand-written | run by `helm-unittest` in CI |
 
 Regenerate schema and docs locally before committing:
@@ -34,6 +34,22 @@ Regenerate schema and docs locally before committing:
 ```bash
 ./scripts/regenerate-chart-docs.sh <name>
 ```
+
+### Chart.lock is never committed
+
+Every chart depending on `common` declares a RANGE (`">=0.1.0"`), not a
+pin, so there is nothing to lock to a specific commit. `Chart.lock` is
+gitignored for every chart here (app chart or `.ci/test-charts/` wrapper
+alike), and every step that needs the dependency vendored - CI, local
+`helm lint`/`helm template`, `regenerate-chart-docs.sh` - runs `helm
+dependency update`, never `build`: `update` re-resolves the range against
+whichever `common` version is current on every run; `build` reconstructs
+from a lock file and fails outright if one is absent, or if it pins a
+version that no longer exists on disk or in the registry. A committed
+lock here would go stale the moment `common` releases again, and 404
+outright the moment that exact pinned version is ever deleted from the
+registry - which is exactly what happened the one time `Chart.lock` was
+committed and an old `common` version was cleaned up from GHCR.
 
 CI also regenerates and **pushes back** schema/docs automatically - see
 *Versioning* below for when, and why that push cannot start a second CI run.

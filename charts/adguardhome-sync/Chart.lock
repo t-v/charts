@@ -1,6 +1,0 @@
-dependencies:
-- name: common
-  repository: oci://ghcr.io/t-v/charts
-  version: 0.3.0
-digest: sha256:c67eddd214551e892d10524181a6924e5fb56e1634dc6325aace7d6a0fc3ffdc
-generated: "2026-12-03T00:29:23.1548032+01:00"

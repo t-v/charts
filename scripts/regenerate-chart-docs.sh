@@ -31,9 +31,16 @@ for chart in "$@"; do
     # under charts/<name>/charts/ when one is declared - without this, a
     # chart that depends on `common` gets a merge warning and an incomplete
     # schema for that portion.
+    #
+    # `update`, NOT `build` - Chart.lock is gitignored for every chart here
+    # (see .gitignore's own comment on why: a committed lock pins an exact
+    # resolved version that goes stale the moment common releases again,
+    # or 404s outright if that exact version is ever deleted from the
+    # registry). `update` re-resolves the dependency RANGE in Chart.yaml
+    # against whichever `common` version is current right now.
     if grep -q '^dependencies:' "$chart_dir/Chart.yaml" 2>/dev/null; then
-        log "$chart: helm dependency build"
-        helm dependency build "$chart_dir" >/dev/null
+        log "$chart: helm dependency update"
+        helm dependency update "$chart_dir" >/dev/null
     fi
 
     log "$chart: regenerating values.schema.json"
