@@ -66,11 +66,14 @@ jobs:
       - name: Compute version bumps
         id: bump
         run: |
-          ./scripts/bump-versions.sh
-          # Re-derive which charts actually changed, as a JSON array, by
-          # diffing Chart.yaml version lines against the last commit.
-          changed="$(git diff --name-only -- 'charts/*/Chart.yaml' \
-            | sed -E 's#^charts/([^/]+)/Chart.yaml#\1#' | sort -u | jq -R -s -c 'split("\n")[:-1]')"
+          # --output-json is the SOURCE OF TRUTH for which charts to release
+          # - NOT a `git diff` against Chart.yaml. A chart's first release
+          # does not edit Chart.yaml at all (its author-chosen version is
+          # used as-is), so a diff-based check silently misses first
+          # releases entirely. bump-versions.sh already knows which charts
+          # it decided to release; it says so directly.
+          ./scripts/bump-versions.sh --output-json /tmp/released-charts.json
+          changed="$(cat /tmp/released-charts.json)"
           echo "charts=$changed" >> "$GITHUB_OUTPUT"
           echo "Charts to release: $changed"
 
@@ -92,18 +95,30 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add charts/*/Chart.yaml charts/*/values.schema.json charts/*/README.md
-          # [skip ci] matters here specifically: GitHub's native skip-ci
-          # handling applies to `push` and `pull_request` triggers - this
-          # repo's validate.yml listens on push, so without the marker this
-          # commit would re-trigger validate, which would re-trigger
-          # release, on a commit that only contains already-validated
-          # content and a version bump. It does NOT suppress workflow_run,
-          # so this has no effect on release.yml itself - only on starting a
-          # redundant second validate/release cycle for the same change.
-          git commit -m "chore(release): bump chart versions, regenerate schema and docs [skip ci]"
-          # Push to main explicitly - HEAD is detached at head_sha after the
-          # checkout above, so a plain `git push` has no upstream to infer.
-          git push origin HEAD:main
+          # A FIRST release leaves Chart.yaml untouched (its author-chosen
+          # version is used as-is), and if schema/docs were already correct
+          # there is nothing staged at all - `git commit` would fail on
+          # "nothing to commit" and take the whole job down with it. Skip
+          # the commit, not the tag: Tag each released chart below still
+          # needs to run against the existing commit.
+          if git diff --staged --quiet; then
+            echo "Nothing to commit - charts/*/Chart.yaml, values.schema.json and README.md were already correct."
+          else
+            # [skip ci] matters here specifically: GitHub's native skip-ci
+            # handling applies to `push` and `pull_request` triggers - this
+            # repo's validate.yml listens on push, so without the marker
+            # this commit would re-trigger validate, which would re-trigger
+            # release, on a commit that only contains already-validated
+            # content and a version bump. It does NOT suppress
+            # workflow_run, so this has no effect on release.yml itself -
+            # only on starting a redundant second validate/release cycle
+            # for the same change.
+            git commit -m "chore(release): bump chart versions, regenerate schema and docs [skip ci]"
+            # Push to main explicitly - HEAD is detached at head_sha after
+            # the checkout above, so a plain `git push` has no upstream to
+            # infer.
+            git push origin HEAD:main
+          fi
 
       - name: Tag each released chart
         if: steps.bump.outputs.charts != '[]'

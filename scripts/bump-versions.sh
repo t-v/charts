@@ -2,7 +2,8 @@
 # Compute and write the next version for every chart under charts/ that
 # changed since its last release tag, using Conventional Commits scoped to
 # that chart's own path. Falls back to a patch bump when no commit since the
-# last tag is conventionally-typed.
+# last tag is conventionally-typed. A chart with no release tag yet is a
+# first release: Chart.yaml's own version is used as-is, unbumped.
 #
 # Each chart is tagged independently as `<chart>-v<semver>` (NOT one version
 # for the whole repo) so one chart's release never forces a version bump on
@@ -13,9 +14,18 @@
 # release.yml's job, run only after this has run and the result is committed.
 #
 # Usage:
-#   ./scripts/bump-versions.sh                 # bump every changed chart
-#   ./scripts/bump-versions.sh --dry-run        # show the plan, write nothing
-#   ./scripts/bump-versions.sh --chart radarr   # restrict to one chart
+#   ./scripts/bump-versions.sh                       # bump every changed chart
+#   ./scripts/bump-versions.sh --dry-run              # show the plan, write nothing
+#   ./scripts/bump-versions.sh --chart radarr         # restrict to one chart
+#   ./scripts/bump-versions.sh --output-json out.json # also write the list of
+#                                                      # released chart names as
+#                                                      # a JSON array
+#
+# ⚠️ --output-json IS THE SOURCE OF TRUTH for which charts release.yml's
+# publish job packages - NOT a `git diff` against Chart.yaml. A first release
+# does not necessarily change Chart.yaml's version (it is used as-is), so a
+# diff-based "what changed" check misses it. This script already knows which
+# charts it decided to release; it is the only place that should say so.
 #
 # Exit code 0 with no output means nothing changed since the last release.
 set -euo pipefail
@@ -25,11 +35,13 @@ cd "$(repo_root)"
 
 dry_run=false
 only_chart=""
+output_json=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run) dry_run=true; shift ;;
         --chart) only_chart="$2"; shift 2 ;;
+        --output-json) output_json="$2"; shift 2 ;;
         *) die "Unknown argument: $1" ;;
     esac
 done
@@ -75,6 +87,7 @@ bump_semver() {
 }
 
 any_changed=false
+released_charts=()
 
 while IFS= read -r chart; do
     [[ -n "$only_chart" && "$chart" != "$only_chart" ]] && continue
@@ -84,14 +97,27 @@ while IFS= read -r chart; do
 
     last_tag="$(git tag --list "${tag_prefix}*" --sort=-v:refname | head -1 || true)"
 
-    if [[ -n "$last_tag" ]]; then
-        last_version="${last_tag#"$tag_prefix"}"
-        range="${last_tag}..HEAD"
-    else
-        last_version="$(sed -n 's/^version:[[:space:]]*//p' "$chart_dir/Chart.yaml" | head -1)"
-        [[ -n "$last_version" ]] || last_version="0.0.0"
-        range="HEAD"
+    # A chart with NO prior tag yet is a first release, not a bump. The
+    # version already sitting in Chart.yaml is the one its author chose when
+    # they wrote the chart - release it as-is, with no Chart.yaml edit. The
+    # only exception is a chart whose Chart.yaml is still at the scaffold
+    # default (0.0.0, used by the .ci/test-charts wrappers, which are never
+    # considered here at all since list_charts only looks under charts/) -
+    # that case has nothing sensible to release and is skipped.
+    if [[ -z "$last_tag" ]]; then
+        chart_version="$(sed -n 's/^version:[[:space:]]*//p' "$chart_dir/Chart.yaml" | head -1)"
+        if [[ -z "$chart_version" || "$chart_version" == "0.0.0" ]]; then
+            log_skip "$chart: no release tag and no usable Chart.yaml version, skipping"
+            continue
+        fi
+        any_changed=true
+        released_charts+=("$chart")
+        log "$chart: first release, tagging Chart.yaml's own version $chart_version"
+        continue
     fi
+
+    last_version="${last_tag#"$tag_prefix"}"
+    range="${last_tag}..HEAD"
 
     # Commits that touched this chart's own directory since its last tag.
     # %x00 separates subjects so a multi-line body never merges two commits.
@@ -99,21 +125,18 @@ while IFS= read -r chart; do
         git log --format='%s%x00' $range -- "$chart_dir" 2>/dev/null || true
     )
 
-    if [[ -n "$last_tag" && ${#subjects[@]} -eq 0 ]]; then
+    if [[ ${#subjects[@]} -eq 0 ]]; then
         log_skip "$chart: no commits since $last_tag, skipping"
         continue
     fi
 
-    kind="patch"
-    if [[ -n "$last_tag" ]]; then
-        kind=""
-        for subj in "${subjects[@]}"; do
-            [[ -z "$subj" ]] && continue
-            this_kind="$(bump_kind_for_commit "$subj")"
-            kind="$(highest_of "${kind:-patch}" "$this_kind")"
-        done
-        [[ -n "$kind" ]] || kind="patch"
-    fi
+    kind=""
+    for subj in "${subjects[@]}"; do
+        [[ -z "$subj" ]] && continue
+        this_kind="$(bump_kind_for_commit "$subj")"
+        kind="$(highest_of "${kind:-patch}" "$this_kind")"
+    done
+    [[ -n "$kind" ]] || kind="patch"
 
     new_version="$(bump_semver "$last_version" "$kind")"
 
@@ -123,6 +146,7 @@ while IFS= read -r chart; do
     fi
 
     any_changed=true
+    released_charts+=("$chart")
     log "$chart: $last_version -> $new_version ($kind)"
 
     if ! $dry_run; then
@@ -136,4 +160,17 @@ done < <(list_charts)
 
 if ! $any_changed; then
     log_skip "no chart changed since its last release"
+fi
+
+if [[ -n "$output_json" ]]; then
+    # jq -R -s -c 'split("\n")[:-1]' on an EMPTY printf still produces one
+    # blank line ("[\"\"]", not "[]"), because printf with no arguments after
+    # the format still emits the trailing \n once. Build the JSON directly
+    # from the array instead, so a release with nothing to publish is
+    # unambiguously `[]`.
+    if [[ ${#released_charts[@]} -eq 0 ]]; then
+        printf '[]\n' > "$output_json"
+    else
+        printf '%s\n' "${released_charts[@]}" | jq -R -s -c 'split("\n")[:-1]' > "$output_json"
+    fi
 fi

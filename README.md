@@ -55,20 +55,30 @@ not one version for the whole repo. `release.yml` triggers on `validate.yml`
 unittest failed never reaches `bump-and-tag`, let alone the registry. On a
 green `validate` run on `main`, `scripts/bump-versions.sh`:
 
-1. Finds each chart's last release tag (`<chart>-v<semver>`, or `0.0.0` if
-   none exists yet).
-2. Walks the commits touching that chart's directory since that tag.
-3. Bumps **major** on `!` or `BREAKING CHANGE:`, **minor** on `feat:`,
-   **patch** on everything else - including a commit with no Conventional
-   Commits prefix at all, so this repo does not require the convention to
-   keep releasing; an unclassified change just takes the smallest, safest
-   bump.
-4. Writes the result to `charts/<name>/Chart.yaml`, **regenerates that
-   chart's `values.schema.json` and `README.md`** (a version bump alone
-   changes the README's version badge, so skipping this would publish a
-   chart whose own README already disagrees with it), commits both together
-   with `[skip ci]`, tags, and `release.yml`'s `publish` job packages and
-   pushes each changed chart to GHCR.
+1. A chart with **no release tag yet** is a first release, not a bump: the
+   version its author already wrote in `Chart.yaml` is released as-is, with
+   no edit. (A chart still at the scaffold default `0.0.0` - the `.ci/`
+   test-chart wrappers - is skipped; there is nothing sensible to release.)
+2. A chart **with** a prior release tag walks the commits touching its
+   directory since that tag, and bumps **major** on `!` or
+   `BREAKING CHANGE:`, **minor** on `feat:`, **patch** on everything else -
+   including a commit with no Conventional Commits prefix at all, so this
+   repo does not require the convention to keep releasing; an unclassified
+   change just takes the smallest, safest bump.
+3. Writes the result to `charts/<name>/Chart.yaml` (skipped for a first
+   release - there is nothing to write), **regenerates that chart's
+   `values.schema.json` and `README.md`** (a version bump alone changes the
+   README's version badge, so skipping this would publish a chart whose own
+   README already disagrees with it), commits both together with
+   `[skip ci]` (skipped if nothing actually changed), tags, and
+   `release.yml`'s `publish` job packages and pushes each released chart to
+   GHCR.
+
+The script's own `--output-json` output is the authoritative list of which
+charts actually got released in a given run - `release.yml` reads it
+directly rather than re-deriving "what changed" from a `git diff` against
+`Chart.yaml`, which would silently miss every first release (their
+`Chart.yaml` is never edited).
 
 `[skip ci]` only suppresses GitHub's native handling of the `push` and
 `pull_request` triggers - it has no effect on `workflow_run`, so it cannot
