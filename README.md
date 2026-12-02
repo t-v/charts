@@ -15,6 +15,7 @@ from a registry, never a path into someone's GitOps tree.
 ```
 charts/<name>/          a publishable chart - Chart.yaml, values.yaml,
                          values.schema.json, README.md, templates/
+                         [artifacthub-repo.yml] if registered on Artifact Hub
 charts/common/           the shared library chart every app chart in this
                          repo may depend on (type: library)
 .ci/test-charts/<name>-test/
@@ -25,6 +26,37 @@ charts/common/           the shared library chart every app chart in this
 scripts/                 bump-versions.sh and shared shell helpers
 .github/workflows/       validate.yml (PRs) and release.yml (publish)
 ```
+
+## Artifact Hub
+
+A chart gets listed on [artifacthub.io](https://artifacthub.io) once it is
+registered there (one-time, manual, per chart - see below) **and** carries a
+`charts/<name>/artifacthub-repo.yml`. That file is deliberately per-chart,
+not one at the repo root: Artifact Hub's OCI support registers a Helm source
+as one repository **per chart** (`oci://ghcr.io/t-v/charts/<name>`), never
+the shared `.../charts` namespace - confirmed by an Artifact Hub maintainer
+in [artifacthub/hub#3632](https://github.com/artifacthub/hub/discussions/3632).
+
+⚠️ **The file is not read from this git repo at all.** Artifact Hub pulls it
+from a special `artifacthub.io` OCI tag on the chart's own path, which
+`release.yml`'s `publish` job pushes (via `oras`) on every release of a
+chart that has one. A chart with no `artifacthub-repo.yml` yet is skipped
+entirely - the step is conditional on the file's presence.
+
+One-time bootstrap per chart, done manually in the
+[Artifact Hub control panel](https://artifacthub.io/control-panel/repositories)
+(needs an account): **Add repository** → kind *Helm charts*, OCI based, URL
+`oci://ghcr.io/t-v/charts/<name>`. Copy the generated repository ID into that
+chart's `artifacthub-repo.yml` as `repositoryID` - this both enables the
+*Verified publisher* badge and is what the `owners:` list needs to support an
+ownership claim later.
+
+`Chart.yaml`'s `artifacthub.io/category` annotation is deliberately **omitted
+or set to `skip-prediction`** rather than guessed - the fixed category list
+has no clean fit for every chart here (a library chart with no application of
+its own, a notification gateway that is neither "integration-delivery" nor
+"streaming-messaging" in Artifact Hub's sense), and feeding its ML classifier
+a wrong label is worse than leaving a chart uncategorized.
 
 ## Every chart must carry
 

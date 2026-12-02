@@ -42,5 +42,13 @@ maintainers:
 icon: https://raw.githubusercontent.com/t-v/charts/main/charts/common/icon.png
 
 annotations:
-  artifacthub.io/category: integration
+  # Valid categories are a FIXED list (ai-machine-learning, analytics,
+  # data-processing, database, integration-delivery, monitoring-logging,
+  # networking, security, storage, streaming-messaging, web-applications) -
+  # see https://artifacthub.io/docs/topics/annotations/helm/. None of them
+  # describe a Helm library chart with no application of its own, and
+  # guessing the closest-sounding one feeds a wrong label into Artifact
+  # Hub's classifier model. skip-prediction is the documented escape hatch
+  # for exactly this case.
+  artifacthub.io/category: skip-prediction
   artifacthub.io/license: MIT

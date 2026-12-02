@@ -159,6 +159,40 @@ jobs:
 
       - run: helm push /tmp/pkg/${{ matrix.chart }}-*.tgz "oci://${{ env.REGISTRY }}"
 
+      - name: Install oras
+        if: hashFiles(format('charts/{0}/artifacthub-repo.yml', matrix.chart)) != ''
+        uses: oras-project/setup-oras@v1
+
+      - name: Log in to GHCR (oras)
+        # A SEPARATE login, not a reuse of `helm registry login` above.
+        # oras defaults to ~/.docker/config.json for credentials; Helm
+        # stores its own at $HELM_REGISTRY_CONFIG
+        # (~/.config/helm/registry/config.json) and the two do not share a
+        # credential store.
+        if: hashFiles(format('charts/{0}/artifacthub-repo.yml', matrix.chart)) != ''
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Publish Artifact Hub repository metadata
+        # Artifact Hub does NOT read artifacthub-repo.yml from this git repo
+        # for an OCI-based registration - it registers one repository PER
+        # CHART (oci://ghcr.io/t-v/charts/<chart>, confirmed by a maintainer:
+        # https://github.com/artifacthub/hub/discussions/3632) and pulls
+        # this file from a special `artifacthub.io` tag pushed to that SAME
+        # path. Skipped entirely for a chart with no artifacthub-repo.yml of
+        # its own - not every chart is necessarily registered in Artifact
+        # Hub's control panel yet, and pushing an untracked chart's metadata
+        # there would be a silent no-op at best.
+        if: hashFiles(format('charts/{0}/artifacthub-repo.yml', matrix.chart)) != ''
+        # Run FROM the chart's own directory, not with a path prefix on the
+        # file argument - oras records the given path verbatim in the
+        # layer's org.opencontainers.image.title annotation, and Artifact
+        # Hub's own examples push a bare `artifacthub-repo.yml`.
+        working-directory: charts/${{ matrix.chart }}
+        run: |
+          oras push "${{ env.REGISTRY }}/${{ matrix.chart }}:artifacthub.io" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+
   # ---------------------------------------------------------- branch prerelease
   prerelease:
     if: github.event_name == 'workflow_dispatch'

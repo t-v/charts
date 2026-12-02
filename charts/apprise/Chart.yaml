@@ -33,8 +33,13 @@ maintainers:
 
 icon: https://raw.githubusercontent.com/t-v/charts/main/charts/apprise/icon.png
 
+# No artifacthub.io/category: the fixed category list (see
+# https://artifacthub.io/docs/topics/annotations/helm/) has no clean fit for
+# a notification gateway - closest options (integration-delivery,
+# streaming-messaging) describe something this is not. Omitting it lets
+# Artifact Hub predict one from name/keywords/description instead of
+# feeding its model a wrong label.
 annotations:
-  artifacthub.io/category: integration
   artifacthub.io/license: MIT
 
 # A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
