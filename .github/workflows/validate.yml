@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -100,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -115,7 +115,12 @@ jobs:
           done
 
       - name: helm unittest
+        # --user matches the runner's own UID:GID. Without it the container
+        # runs as root and helm-unittest's snapshot machinery tries to
+        # mkdir __snapshot__/ inside the bind-mounted, runner-owned
+        # checkout and gets "permission denied" even when nothing in this
+        # repo actually uses matchSnapshot yet.
         run: |
-          docker run --rm -v "$PWD:/apps" -w /apps \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/apps" -w /apps \
             helmunittest/helm-unittest:${{ env.HELM_UNITTEST_IMAGE_TAG }} \
             $(find .ci/test-charts -mindepth 1 -maxdepth 1 -type d)
