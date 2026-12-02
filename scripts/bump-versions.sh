@@ -99,20 +99,38 @@ while IFS= read -r chart; do
 
     # A chart with NO prior tag yet is a first release, not a bump. The
     # version already sitting in Chart.yaml is the one its author chose when
-    # they wrote the chart - release it as-is, with no Chart.yaml edit. The
-    # only exception is a chart whose Chart.yaml is still at the scaffold
-    # default (0.0.0, used by the .ci/test-charts wrappers, which are never
-    # considered here at all since list_charts only looks under charts/) -
-    # that case has nothing sensible to release and is skipped.
+    # they wrote the chart - release it as-is, with no Chart.yaml edit.
+    #
+    # A MISSING or placeholder version (empty, or the scaffold default
+    # 0.0.0) defaults to 0.0.1 instead of being skipped - a chart that is
+    # otherwise ready to release should not silently never ship just
+    # because nobody set version: explicitly. 0.0.1, not 0.1.0: this is a
+    # default picked FOR the author, and the smallest possible real version
+    # is the honest one to assume on their behalf.
     if [[ -z "$last_tag" ]]; then
         chart_version="$(sed -n 's/^version:[[:space:]]*//p' "$chart_dir/Chart.yaml" | head -1)"
         if [[ -z "$chart_version" || "$chart_version" == "0.0.0" ]]; then
-            log_skip "$chart: no release tag and no usable Chart.yaml version, skipping"
-            continue
+            chart_version="0.0.1"
+            if ! $dry_run; then
+                if grep -q '^version:' "$chart_dir/Chart.yaml"; then
+                    # version: is present but empty ("version:" with
+                    # nothing after it) - substitute the line.
+                    sed -i "0,/^version:[[:space:]]*.*/{s/^version:[[:space:]]*.*/version: $chart_version/}" \
+                        "$chart_dir/Chart.yaml"
+                else
+                    # No version: key at all - append it, apiVersion and
+                    # name are the only Chart.yaml fields Helm truly
+                    # requires, so a hand-written minimal Chart.yaml may
+                    # genuinely omit it.
+                    printf 'version: %s\n' "$chart_version" >> "$chart_dir/Chart.yaml"
+                fi
+            fi
+            log "$chart: no version set, defaulting first release to $chart_version"
+        else
+            log "$chart: first release, tagging Chart.yaml's own version $chart_version"
         fi
         any_changed=true
         released_charts+=("$chart")
-        log "$chart: first release, tagging Chart.yaml's own version $chart_version"
         continue
     fi
 

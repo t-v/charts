@@ -57,8 +57,11 @@ green `validate` run on `main`, `scripts/bump-versions.sh`:
 
 1. A chart with **no release tag yet** is a first release, not a bump: the
    version its author already wrote in `Chart.yaml` is released as-is, with
-   no edit. (A chart still at the scaffold default `0.0.0` - the `.ci/`
-   test-chart wrappers - is skipped; there is nothing sensible to release.)
+   no edit. A chart with **no version set at all** - missing the key
+   entirely, or left at the scaffold default `0.0.0` - defaults to `0.0.1`
+   instead of being silently skipped, and that default is written back into
+   `Chart.yaml`: a chart that is otherwise ready to release should not go
+   unpublished forever just because nobody set `version:` by hand.
 2. A chart **with** a prior release tag walks the commits touching its
    directory since that tag, and bumps **major** on `!` or
    `BREAKING CHANGE:`, **minor** on `feat:`, **patch** on everything else -
