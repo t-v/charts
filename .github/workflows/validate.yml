@@ -10,12 +10,14 @@ on:
       - "charts/**"
       - ".ci/**"
       - ".github/workflows/**"
+      - "scripts/**"
   push:
     branches: [main]
     paths:
       - "charts/**"
       - ".ci/**"
       - ".github/workflows/**"
+      - "scripts/**"
 
 permissions:
   contents: read
@@ -39,6 +41,13 @@ env:
   HELM_UNITTEST_IMAGE_TAG: ${{ vars.HELM_UNITTEST_IMAGE_TAG }}
 
 jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: bump-versions.sh self-test
+        run: ./scripts/test-bump-versions.sh
+
   discover:
     runs-on: ubuntu-latest
     outputs:

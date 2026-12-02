@@ -126,7 +126,11 @@ jobs:
           for chart in $(echo '${{ steps.bump.outputs.charts }}' | jq -r '.[]'); do
             version="$(sed -n 's/^version:[[:space:]]*//p' "charts/$chart/Chart.yaml" | head -1)"
             tag="${chart}-v${version}"
-            git tag "$tag"
+            # -m forces a lightweight, non-interactive tag regardless of any
+            # tag.gpgsign config - without it, `git tag` with gpgsign on
+            # creates an ANNOTATED tag and opens an editor for the message,
+            # which has no terminal to write to here and hangs the job.
+            git tag -m "$tag" "$tag"
             git push origin "$tag"
           done
 
