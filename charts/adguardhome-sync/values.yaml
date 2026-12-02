@@ -1,0 +1,109 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for adguardhome-sync.
+# This is a YAML-formatted file.
+#
+# Replicates AdGuard Home configuration from one authoritative instance
+# (`origin`) to one or more replicas, so rewrites/filters/clients stay
+# identical across them. Direction matters: `origin` is the source of
+# truth, every `replica` is overwritten on each sync - see the config file
+# shape below.
+
+# -- The adguardhome-sync image. See https://github.com/bakito/adguardhome-sync/pkgs/container/adguardhome-sync.
+image:
+  repository: ghcr.io/bakito/adguardhome-sync
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Only one replica of THIS pod: two would double every sync run against
+# the same origin/replica targets. Must stay 1 - `autoscaling` below must
+# stay disabled for the same reason.
+replicaCount: 1
+
+# -- The config lives on a shared volume when `persistence` is enabled
+# below - never run two versions of this pod at once against it.
+strategyType: Recreate
+
+# -- Reads its config from the mounted file rather than environment
+# variables.
+args:
+  - run
+  - --config
+  - /config/adguardhome-sync.yaml
+
+# -- Service configuration. The sync API (status/manual trigger) only - no
+# DNS traffic goes through this Service.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8181
+        targetPort: 8181
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default, and should
+# stay that way for most deployments - the API is basic-auth only with no
+# read-only mode, so anything that reaches it can rewrite every AdGuard
+# instance it manages. Reach it deliberately instead:
+#   kubectl port-forward -n <namespace> svc/<release-name> 8181:8181
+ingress:
+  enabled: false
+  hosts: []
+
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- /livez and /readyz are the only endpoints exempt from the API's basic
+# auth (along with /healthz, /liveness, /readiness and /) - everything else
+# would 401 and restart the pod forever.
+livenessProbe:
+  httpGet:
+    path: /livez
+    port: http
+  initialDelaySeconds: 20
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+
+# -- /readyz reports 503 unless the origin AND every replica are in
+# "success" state, so NotReady here means "sync is failing", not "the
+# process is broken". Nothing routes traffic to this pod, so NotReady
+# costs nothing and makes a silent sync failure (bad credentials,
+# unreachable instance) visible in `kubectl get pods`.
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 60
+  timeoutSeconds: 10
+  failureThreshold: 3
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to a real NFS-backed or Longhorn-backed PV through its own
+# values override, since the config file holds admin credentials for every
+# AdGuard instance this syncs and should not be templated into a public
+# chart's values. See `persistence` in the `common` library chart's values
+# for the full shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Idle almost always; it wakes on the cron schedule in the config file,
+# syncs, and goes back to sleep.
+resources:
+  requests:
+    memory: 32Mi
+    cpu: 10m
+  limits:
+    memory: 128Mi
+
+# -- Must stay disabled: see replicaCount above.
+autoscaling:
+  enabled: false

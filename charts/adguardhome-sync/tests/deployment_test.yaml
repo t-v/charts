@@ -1,0 +1,52 @@
+suite: adguardhome-sync deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: stays at a single replica
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "0.7.9"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/bakito/adguardhome-sync:0.7.9
+
+  - it: reads its config from the mounted file via args
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - run
+            - --config
+            - /config/adguardhome-sync.yaml
+
+  - it: mounts no persistent volume by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes
+
+  - it: mounts the config volume when persistence is enabled
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/config"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: "/config"
