@@ -1,0 +1,19 @@
+suite: flaresolverr ingress
+templates:
+  - templates/ingress.yaml
+tests:
+  - it: renders no HTTPRoute by default - this is a headless, unauthenticated proxy API
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: can still render an HTTPRoute if a consumer deliberately opts in
+    set:
+      ingress.enabled: true
+      ingress.hosts:
+        - host: flaresolverr.example.com
+          paths:
+            - path: /
+    asserts:
+      - isKind:
+          of: HTTPRoute
