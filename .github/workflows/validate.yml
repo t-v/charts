@@ -9,12 +9,13 @@ on:
     paths:
       - "charts/**"
       - ".ci/**"
-      - ".github/workflows/validate.yml"
+      - ".github/workflows/**"
   push:
     branches: [main]
     paths:
       - "charts/**"
       - ".ci/**"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
