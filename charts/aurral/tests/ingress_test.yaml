@@ -1,0 +1,22 @@
+suite: aurral ingress
+templates:
+  - templates/ingress.yaml
+tests:
+  - it: renders no HTTPRoute by default (ingress.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an HTTPRoute when a consumer enables ingress with a host
+    set:
+      ingress.enabled: true
+      ingress.hosts:
+        - host: aurral.example.com
+          paths:
+            - path: /
+    asserts:
+      - isKind:
+          of: HTTPRoute
+      - equal:
+          path: spec.hostnames[0]
+          value: aurral.example.com

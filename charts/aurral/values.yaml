@@ -1,0 +1,111 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for aurral.
+# This is a YAML-formatted file.
+
+# -- The Aurral image. See https://github.com/lklynet/aurral/pkgs/container/aurral.
+#
+# ⚠️ Pin to a specific version rather than `:latest` or unattended digest
+# tracking within a major version. Aurral has shipped at least one
+# breaking change hidden inside a point release of a single major
+# version (a metadata backend it depended on was retired weeks after
+# release) - read the release notes before moving this pin, not just
+# the major version number.
+image:
+  repository: ghcr.io/lklynet/aurral
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Recreate, and it is load-bearing for a SQLite app: two pods holding
+# the database during a rolling update risks corruption, because SQLite's
+# locking relies on shared memory a network filesystem does not provide
+# coherently, and even on block storage a second pod would simply fail to
+# attach an RWO volume rather than share it - Recreate avoids that
+# deadlock either way.
+strategyType: Recreate
+
+# -- Service configuration.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 3001
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a
+# consuming GitOps repo supplies a real hostname through its own values
+# override.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+
+env:
+  - name: TZ
+    value: "UTC"
+  # -- A HOP COUNT, NOT A BOOLEAN. backend/server.js maps this onto
+  # Express's `trust proxy`: unset defaults to `1` (trust exactly one
+  # proxy in front); `"true"` trusts the ENTIRE X-Forwarded-For chain,
+  # which lets express-rate-limit be sidestepped by varying a header -
+  # including on the login form. Set this to the number of reverse
+  # proxies actually in front of this Service, never `"true"`.
+  - name: TRUST_PROXY
+    value: "1"
+
+# -- Config (SQLite database) storage. Disabled by default - a consuming
+# GitOps repo should promote this to real persistent storage through its
+# own values override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+#
+# ⚠️ mountPath must be `/config` - Aurral 3+ only reads its database from
+# there and refuses to start otherwise.
+persistence:
+  data:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Requests are a scheduling floor, not the peak: without them the
+# scheduler sees a fraction of real usage and can overcommit a node.
+# Deliberately NO cpu limit - CFS throttling starves health handlers and
+# shows up as mysterious probe failures and restarts, not as slowness.
+#
+# This is a Node process whose heap grows under load (a library scan or
+# discovery refresh), so size both requests and limits from a measured
+# working set under real use, not from an idle pod - a request sized from
+# idle usage lies to the scheduler and risks the node overcommitting.
+resources:
+  requests:
+    cpu: 75m
+    memory: 896Mi
+  limits:
+    memory: 1536Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
