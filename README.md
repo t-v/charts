@@ -65,3 +65,10 @@ helm:
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the repo layout, release process
 and CI.
+
+## License
+
+[MIT](LICENSE) for the chart templates, scripts and CI in this repo. Each
+chart deploys a separate upstream application under its own license - see
+that chart's own `Chart.yaml` (`sources`, `artifacthub.io/license`) or
+README.
