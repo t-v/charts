@@ -6,7 +6,7 @@ type: application
 
 # Owned by the release pipeline (.github/workflows/release.yml) - never bump
 # this by hand. See scripts/bump-versions.sh.
-version: 0.3.1
+version: 0.3.2
 
 # image.tag, injected by the consuming GitOps repo's ApplicationSet (see
 # integration.argocdImageUpdater in charts/common), is the version actually
