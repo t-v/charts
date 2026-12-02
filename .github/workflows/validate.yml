@@ -18,6 +18,12 @@ on:
       - ".ci/**"
       - ".github/workflows/**"
       - "scripts/**"
+  # Lets this be re-run on demand (Actions tab -> validate -> Run workflow),
+  # for example to retry after a GitHub Actions outage without needing a new
+  # commit. release.yml still only fires off a validate run that COMPLETED
+  # via workflow_run - a manual run completing successfully triggers the
+  # same gate as a push-triggered one.
+  workflow_dispatch: {}
 
 permissions:
   contents: read
