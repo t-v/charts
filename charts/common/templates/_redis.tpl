@@ -57,9 +57,9 @@ metadata:
     Service selects on exactly those two labels, so the Redis pod became a
     second endpoint of the application Service:
 
-      $ kubectl get endpoints omnibus
-      10.42.1.100 -> omnibus-<hash>      (the app)
-      10.42.1.97  -> omnibus-redis-0     (should not be here)
+      $ kubectl get endpoints myapp
+      10.0.0.10 -> myapp-<hash>        (the app)
+      10.0.0.11 -> myapp-redis-0       (should not be here)
 
     Roughly half of all requests to the app then landed on Redis and were
     refused. It presents as an intermittent connection failure, not as a

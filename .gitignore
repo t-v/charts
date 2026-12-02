@@ -1,5 +1,5 @@
 # Vendored Helm dependencies - build output, not a deliverable. Regenerated
-# by `helm dependency build`/`update`, same convention as t-v/sin.
+# by `helm dependency build`/`update`.
 **/charts/*.tgz
 
 # helm-unittest snapshot update scratch, Helm lint/template scratch output.

@@ -162,11 +162,12 @@ so a node joined tomorrow is preferred automatically by virtue of not being a
 control-plane node. Nothing here enumerates nodes, and adding a worker needs no
 change to any chart.
 
-⚠️ `preferred`, never `required`. greed-master has 264GB of RAM against
-greed-node1's 41GB, so a hard rule would leave pods Pending the moment the
-workers filled up - the scheduler could not fall back. Soft means "score the
-workers higher", and placement still succeeds on the control plane when that is
-the only node that fits.
+⚠️ `preferred`, never `required`. A control-plane node can carry far more RAM
+than a worker (or vice versa) in a small, asymmetric homelab-style cluster, so
+a hard rule would leave pods Pending the moment the workers filled up - the
+scheduler could not fall back. Soft means "score the workers higher", and
+placement still succeeds on the control plane when that is the only node that
+fits.
 
 This is a SCORING nudge, not isolation. It does not stop a pod landing on the
 control plane, and it does not move pods that are already running - affinity is
@@ -188,11 +189,12 @@ exactly 100 and the rest in proportion. With ONE term the matching node gets 100
 and the control plane gets 0 *whatever weight is written next to it* - 10 and 0
 normalise straight back to 100 and 0. The weight of a single term is decorative.
 
-That is measured, not theoretical. A single term is how this cluster reached 132
-pods on greed-node1 against 65 on greed-master - 73% memory requests and 174%
-limits on the 41GB node while the 264GB node idled at 4% - ending in the
-DiskPressure eviction storm of 2026-10-27 that took garage down and failed 29
-kopia maintenance jobs. The documented "scoring nudge" was absolute.
+That is measured, not theoretical. A single-term affinity in an asymmetric
+two-node cluster (one large control-plane node, one small worker) was observed
+to drive the small worker to dangerously high memory utilisation while the
+large control-plane node sat nearly idle, ending in a disk-pressure eviction
+storm that took stateful workloads down mid-operation. The documented "scoring
+nudge" was absolute.
 
 With the baseline pinned at 100, the control plane scores
 
@@ -210,19 +212,19 @@ Reference points, with the default scheduler weights (NodeAffinity 2,
 NodeResourcesFit 1, BalancedAllocation 1, ImageLocality 1):
 
   100 -> control plane scores 50, i.e. 100 points of node-affinity to overcome.
-         MEASURED INSUFFICIENT on 2026-10-27: least-allocated gave the empty
-         master only ~93, and ImageLocality adds more for the worker that
-         already has every image cached, so the worker still won every time and
-         the rebalance went backwards - 130 pods on node1 at 94% memory
-         requests.
+         MEASURED INSUFFICIENT in practice: least-allocated alone was not
+         enough to outweigh ImageLocality favouring the worker that already has
+         every image cached, so the worker kept winning and a rebalance
+         attempt went backwards.
    20 -> control plane scores 83, ~33 points to overcome. Default.
     0 -> term omitted entirely, no preference at all, pure resource scheduling.
 
 ⚠️ Changing this moves NOTHING by itself. IgnoredDuringExecution means running
 pods stay where they are; the balance only shifts as pods are recreated. In
 this repo that recreation is itself triggered by editing this template, because
-it changes every pod spec - expect a cluster-wide rolling restart, and expect
-kopia maintenance jobs to fail while garage restarts in the middle of it.
+it changes every pod spec - expect a cluster-wide rolling restart, and plan
+around any scheduled maintenance jobs that would rather not have their backing
+services restart mid-run.
 */}}
 {{- define "common.affinity" -}}
 {{- $v := .values | default .Values -}}

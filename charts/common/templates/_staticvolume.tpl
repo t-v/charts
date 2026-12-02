@@ -18,11 +18,11 @@ Usage in values.yaml:
       enabled: true
       size: 500Gi
       claimRef:
-        name: data-garage-0        # the name the StatefulSet WILL generate
-        namespace: garage          # optional, defaults to the release namespace
+        name: data-myapp-0        # the name the StatefulSet WILL generate
+        namespace: myapp          # optional, defaults to the release namespace
       nfs:
-        server: 10.6.6.1
-        path: /mnt/user/backup/garage
+        server: nas.example.lan
+        path: /mnt/user/backup/myapp
 
 and one line in templates/staticvolumes.yaml:
 

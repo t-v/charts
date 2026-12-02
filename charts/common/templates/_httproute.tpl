@@ -3,14 +3,14 @@ Gateway API HTTPRoute.
 
 DUAL-DOMAIN HOSTNAMES
 ---------------------
-Every service here answers on TWO names - the primary `sin.ipv64.de` one and
-the legacy `peccatum.duckdns.org` one - so a route carries both:
+Every service here answers on TWO names - the primary `primary.example.com` one and
+the legacy `legacy.example.com` one - so a route carries both:
 
   ingress:
     hosts:
-      - host: radarr.sin.ipv64.de
+      - host: myapp.primary.example.com
         aliases:
-          - radarr.peccatum.duckdns.org
+          - myapp.legacy.example.com
         paths:
           - path: /
             pathType: Prefix
@@ -29,13 +29,14 @@ discovery builds each tile's link out of the FIRST hostname and the FIRST rule:
 
 so both lists are read positionally by something outside this chart.
 
- 1. `host:` must be the primary `sin.ipv64.de` name and the legacy name an
+ 1. `host:` must be the primary `primary.example.com` name and the legacy name an
     alias, not the reverse.
  2. The catch-all `/` must be the FIRST entry in `paths:`. A more specific
     path listed first - e.g. an `/api/...` route carrying its own timeout -
     becomes rules[0] and every tile then links to that API endpoint instead of
-    the UI. This is exactly what happened to sonarr, radarr and lidarr
-    (fixed 2026-09-26).
+    the UI, not the application itself. Verified against real output: this
+    ordering mistake produced broken tiles on several charts before the rule
+    above was written down.
 
 Routing itself is indifferent to both: Gateway API selects a rule by match
 SPECIFICITY (longest prefix wins), so reordering `paths` never changes which
@@ -99,10 +100,10 @@ spec:
 
 {{- /*
 Additional named HTTPRoutes alongside the chart's own, for the "split
-routing" pattern used across lidarr/prowlarr/radarr/sonarr (a machine/API
-path that must stay OUTSIDE Authelia ExtAuthz), navidrome/ntfy (an app path
-with its OWN auth that must not get a second login) and floppy (a signup form
-that must be gated while the rest of the app is not).
+routing" pattern: an app that needs one path guarded by an auth proxy
+(SecurityPolicy ExtAuthz) and another path - a machine/API endpoint, or a path
+with its own authentication - that must stay OUTSIDE it, or a signup/public
+form that must be gated while the rest of the app is not.
 
 WHY A SEPARATE HTTPRoute AT ALL, rather than another rule on the chart's own
 route: a SecurityPolicy (see common.securitypolicy) attaches to a whole
@@ -119,9 +120,9 @@ Usage - in the chart's values.yaml:
     routes:
       api:                  # -> HTTPRoute named <fullname>-api
         hosts:
-          - host: radarr.sin.ipv64.de
+          - host: myapp.primary.example.com
             aliases:
-              - radarr.peccatum.duckdns.org
+              - myapp.legacy.example.com
             paths:
               - path: /api/v3/manualimport
                 timeouts:

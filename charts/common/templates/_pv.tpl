@@ -33,8 +33,8 @@ Usage in values.yaml
     config:
       enabled: true
       nfs:
-        server: 10.6.6.2
-        path: /mnt/user/config_data/sonarr
+        server: nas.example.lan
+        path: /mnt/user/config_data/myapp
       size: 5Gi
       backup: true
 */}}

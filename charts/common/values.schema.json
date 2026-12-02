@@ -184,7 +184,7 @@
       "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
       "properties": {
         "argocdImageUpdater": {
-          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override -\nsee `apps/local-applicationset.yaml` in github.com/t-v/sin for the\npattern. This chart only contributes the IMAGES (`image` and\n`extraImages` above); this block says where the consumer wants the\nresult written back to.",
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
           "properties": {
             "applicationName": {
               "default": "",
@@ -282,7 +282,7 @@
       "type": "object"
     },
     "persistence": {
-      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: 10.6.6.2, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
       "properties": {
         "enabled": {
           "default": false,
@@ -452,7 +452,7 @@
         "additionalProperties": true,
         "type": "object"
       },
-      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: 10.6.6.2\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
+      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: nas.example.lan\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
       "required": [],
       "title": "volumes"
     }

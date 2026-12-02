@@ -31,8 +31,8 @@ by GitOps repos other than the one that wrote it - Argo CD Image Updater and
 its write-back target are specific to one consumer's repository layout, so
 enabling this by default would mean every other consumer inherits a live CR
 pointed at write-back config that makes no sense for them. A consuming
-ApplicationSet turns this on explicitly, the same way apps/local-
-applicationset.yaml in github.com/t-v/sin does via helm.valuesObject.
+ApplicationSet turns this on explicitly, through a Helm values override (e.g.
+`helm.valuesObject` on an Argo CD Application).
 
 ⚠️ Emits NOTHING when the derived list is empty. An ImageUpdater with an empty
 `images:` is worse than no ImageUpdater at all - it is a live CR that looks

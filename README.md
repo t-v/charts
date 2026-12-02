@@ -4,12 +4,11 @@ A monorepo of standalone, publicly-published Helm charts, each released and
 versioned independently and pushed as an OCI artifact to
 `oci://ghcr.io/t-v/charts/<name>`.
 
-Originally split out of the GitOps homelab repo
-[`t-v/sin`](https://github.com/t-v/sin), whose `apps/local-applicationset.yaml`
-deployed charts straight from a `path:` in that repo. This repo exists so
-every app chart - local or upstream - is consumed the same way: a versioned,
-schema-validated, documented chart pulled from a registry, never a path into
-someone's GitOps tree.
+Originally split out of a private GitOps homelab repo, which used to deploy
+these charts straight from a `path:` inside it. This repo exists so every app
+chart - local or upstream, from the consuming repo's point of view - is
+consumed the same way: a versioned, schema-validated, documented chart pulled
+from a registry, never a path into someone's GitOps tree.
 
 ## Layout
 
@@ -45,7 +44,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/home/helm-schema" -w /home/
   ghcr.io/dadav/helm-schema:0.24.0 -c charts/<name> -k additionalProperties -K
 
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/helm-docs" \
-  ghcr.io/norwoodj/helm-docs:v1.15.1 --chart-search-root=/helm-docs/charts
+  ghcr.io/norwoodj/helm-docs:v1.15.1 --chart-search-root=/helm-docs/charts --skip-version-footer
 ```
 
 ## Versioning
@@ -118,6 +117,20 @@ Charts built on `common` expose `integration.argocdImageUpdater`, defaulted
 public and consumed by repositories other than the one that wrote it, so a
 default-on ImageUpdater CR pointed at nobody's write-back config makes no
 sense to ship. A consuming GitOps repo's ApplicationSet turns it on and
-supplies its own write-back target via a Helm values override - see
-`apps/local-applicationset.yaml` in
-[`t-v/sin`](https://github.com/t-v/sin) for the reference implementation.
+supplies its own write-back target via a Helm values override, for example
+`helm.valuesObject` on an Argo CD `Application`:
+
+```yaml
+helm:
+  valuesObject:
+    integration:
+      argocdImageUpdater:
+        enabled: true
+        applicationName: <app>
+        writeBackConfig:
+          method: git
+          gitConfig:
+            repository: "git@github.com:<you>/<your-gitops-repo>.git"
+            branch: HEAD
+            writeBackTarget: "helmvalues:/values/<app>.yaml"
+```

@@ -138,7 +138,7 @@ prometheusRelease: kube-prometheus-stack
 #     type: nfs
 #     nfs:
 #       path: /mnt/user/config_data/...
-#       server: 10.6.6.2
+#       server: nas.example.lan
 #   data:
 #     type: pvc
 #     persistentVolumeClaim:
@@ -269,7 +269,7 @@ hostNetwork: false
 #   config:
 #     enabled: true
 #     mountPath: /config
-#     nfs: {server: 10.6.6.2, path: /mnt/user/config_data/<app>}
+#     nfs: {server: nas.example.lan, path: /mnt/user/config_data/<app>}
 #     size: 5Gi
 #     backup: true
 # ```
@@ -346,11 +346,10 @@ integration:
   #
   # ⚠️ A chart built on common must NOT set this block itself, and must not
   # flip `enabled: true` in its own values.yaml. A CONSUMING repository's
-  # ApplicationSet injects the whole block through a Helm values override -
-  # see `apps/local-applicationset.yaml` in github.com/t-v/sin for the
-  # pattern. This chart only contributes the IMAGES (`image` and
-  # `extraImages` above); this block says where the consumer wants the
-  # result written back to.
+  # ApplicationSet injects the whole block through a Helm values override
+  # (e.g. `helm.valuesObject` on an Argo CD Application). This chart only
+  # contributes the IMAGES (`image` and `extraImages` above); this block
+  # says where the consumer wants the result written back to.
   argocdImageUpdater:
     # @schema
     # type: boolean

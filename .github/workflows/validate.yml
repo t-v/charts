@@ -86,9 +86,10 @@ jobs:
             ghcr.io/norwoodj/helm-docs:${{ env.HELM_DOCS_VERSION }} \
             --chart-search-root=/helm-docs/charts \
             --chart-to-generate "/helm-docs/charts/${{ matrix.chart }}" \
+            --skip-version-footer \
             --dry-run > /tmp/generated-readme.md
           if ! diff -q /tmp/generated-readme.md "charts/${{ matrix.chart }}/README.md" > /dev/null 2>&1; then
-            echo "::error::charts/${{ matrix.chart }}/README.md is stale - run 'docker run --rm -v \$PWD:/helm-docs ghcr.io/norwoodj/helm-docs:${{ env.HELM_DOCS_VERSION }} --chart-search-root=/helm-docs/charts' and commit the result"
+            echo "::error::charts/${{ matrix.chart }}/README.md is stale - run 'docker run --rm -v \$PWD:/helm-docs ghcr.io/norwoodj/helm-docs:${{ env.HELM_DOCS_VERSION }} --chart-search-root=/helm-docs/charts --skip-version-footer' and commit the result"
             diff "charts/${{ matrix.chart }}/README.md" /tmp/generated-readme.md || true
             exit 1
           fi
