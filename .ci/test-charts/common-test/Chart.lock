@@ -1,6 +1,6 @@
 dependencies:
 - name: common
   repository: file://../../../charts/common
-  version: 0.1.1
-digest: sha256:f5b78dc4c8fa9d9d5acfe382272658ded2d179f8980316b44c5c88f36a60f870
-generated: "2026-12-02T16:18:43.568533481+01:00"
+  version: 0.1.2
+digest: sha256:f640fda8da8e201ad01f6b293ad46c44f497a64d8349f2ddd0a58d5ca6c29806
+generated: "2026-12-02T16:45:01.642974374+01:00"

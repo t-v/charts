@@ -1,6 +1,6 @@
 # common
 
-![Version: 0.1.1](https://img.shields.io/badge/Version-0.1.1-informational?style=flat-square) ![Type: library](https://img.shields.io/badge/Type-library-informational?style=flat-square)
+![Version: 0.1.2](https://img.shields.io/badge/Version-0.1.2-informational?style=flat-square) ![Type: library](https://img.shields.io/badge/Type-library-informational?style=flat-square)
 
 A Helm library chart of shared templates for app and media-server charts
 
@@ -10,11 +10,15 @@ A Helm library chart of shared templates for app and media-server charts
 
 | Name | Email | URL |
 | ---- | ------ | --- |
-| t-v |  |  |
+| t-v |  | <https://github.com/t-v> |
 
 ## Source Code
 
 * <https://github.com/t-v/charts>
+
+## Requirements
+
+Kubernetes: `>=1.23.0-0`
 
 ## Values
 

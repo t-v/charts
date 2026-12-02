@@ -20,15 +20,23 @@ on:
 permissions:
   contents: read
 
+# Tool versions are repository VARIABLES (Settings -> Secrets and variables ->
+# Actions -> Variables), not hardcoded here, so validate.yml and release.yml
+# can never drift apart on which version each one pins. Repo variables are
+# visible to fork PRs too (they are not secrets), so this works unchanged
+# for the pull_request trigger above.
+#
+#   HELM_VERSION              e.g. v4.3.2
+#   HELM_SCHEMA_VERSION       e.g. v0.24.0  (ghcr.io/dadav/helm-schema needs the v)
+#   HELM_DOCS_VERSION         e.g. v1.15.1  (ghcr.io/norwoodj/helm-docs needs the v)
+#   HELM_UNITTEST_IMAGE_TAG   e.g. 4.3.2-1.3.0  (helmunittest/helm-unittest tags
+#                             are "<helm-version>-<plugin-version>", not the
+#                             plugin version alone)
 env:
-  HELM_VERSION: "v4.3.2"
-  # ghcr.io/dadav/helm-schema requires the `v` prefix on its tags.
-  HELM_SCHEMA_VERSION: "v0.24.0"
-  # ghcr.io/norwoodj/helm-docs also requires the `v` prefix.
-  HELM_DOCS_VERSION: "v1.15.1"
-  # helmunittest/helm-unittest tags are `<helm-version>-<plugin-version>`,
-  # not the plugin version alone.
-  HELM_UNITTEST_IMAGE_TAG: "4.3.2-1.3.0"
+  HELM_VERSION: ${{ vars.HELM_VERSION }}
+  HELM_SCHEMA_VERSION: ${{ vars.HELM_SCHEMA_VERSION }}
+  HELM_DOCS_VERSION: ${{ vars.HELM_DOCS_VERSION }}
+  HELM_UNITTEST_IMAGE_TAG: ${{ vars.HELM_UNITTEST_IMAGE_TAG }}
 
 jobs:
   discover:

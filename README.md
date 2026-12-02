@@ -40,18 +40,20 @@ scripts/                 bump-versions.sh and shared shell helpers
 Regenerate schema and docs locally before committing:
 
 ```bash
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/home/helm-schema" -w /home/helm-schema \
-  ghcr.io/dadav/helm-schema:0.24.0 -c charts/<name> -k additionalProperties -K
-
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/helm-docs" \
-  ghcr.io/norwoodj/helm-docs:v1.15.1 --chart-search-root=/helm-docs/charts --skip-version-footer
+./scripts/regenerate-chart-docs.sh <name>
 ```
+
+CI also regenerates and **pushes back** schema/docs automatically - see
+*Versioning* below for when, and why that push cannot start a second CI run.
 
 ## Versioning
 
 Each chart is tagged and released **independently** as `<chart>-v<semver>` -
-not one version for the whole repo. On every push to `main` that touches
-`charts/**`, `scripts/bump-versions.sh`:
+not one version for the whole repo. `release.yml` triggers on `validate.yml`
+**completing** (`workflow_run`, not `push`) and only acts when that run's
+`conclusion` was `success` - a chart whose lint, schema check, docs check or
+unittest failed never reaches `bump-and-tag`, let alone the registry. On a
+green `validate` run on `main`, `scripts/bump-versions.sh`:
 
 1. Finds each chart's last release tag (`<chart>-v<semver>`, or `0.0.0` if
    none exists yet).
@@ -61,8 +63,18 @@ not one version for the whole repo. On every push to `main` that touches
    Commits prefix at all, so this repo does not require the convention to
    keep releasing; an unclassified change just takes the smallest, safest
    bump.
-4. Writes the result to `charts/<name>/Chart.yaml`, commits, tags, and
-   `release.yml` packages and pushes each changed chart to GHCR.
+4. Writes the result to `charts/<name>/Chart.yaml`, **regenerates that
+   chart's `values.schema.json` and `README.md`** (a version bump alone
+   changes the README's version badge, so skipping this would publish a
+   chart whose own README already disagrees with it), commits both together
+   with `[skip ci]`, tags, and `release.yml`'s `publish` job packages and
+   pushes each changed chart to GHCR.
+
+`[skip ci]` only suppresses GitHub's native handling of the `push` and
+`pull_request` triggers - it has no effect on `workflow_run`, so it cannot
+skip `release.yml` itself. What it prevents is this bump commit starting a
+*second*, redundant `validate` → `release` cycle over content that was
+already validated and released in the run that produced it.
 
 A chart with no commits touching its directory since its last tag is left
 alone entirely - untouched charts never get a new version or a new tag.
@@ -89,7 +101,12 @@ read-only `GITHUB_TOKEN` and cannot publish anything.
 | Workflow | Trigger | Does |
 |---|---|---|
 | `validate.yml` | every PR; push to `main` | `helm dependency build`, `helm lint`, `helm template`, `helm-schema --check`, `helm-docs --dry-run` diff, `helm-unittest` |
-| `release.yml` | push to `main`; `workflow_dispatch` | bump-versions.sh, tag, `helm package`, `helm push` to `oci://ghcr.io/t-v/charts` |
+| `release.yml` | `validate.yml` completing on `main` (only acts if it succeeded); `workflow_dispatch` | bump-versions.sh, regenerate schema/docs, tag, `helm package`, `helm push` to `oci://ghcr.io/t-v/charts` |
+
+Pinned tool versions (`HELM_VERSION`, `HELM_SCHEMA_VERSION`, `HELM_DOCS_VERSION`,
+`HELM_UNITTEST_IMAGE_TAG`) are repository **variables**
+(Settings -> Secrets and variables -> Actions -> Variables), read by both
+workflows, so they can never drift apart on which version each pins.
 
 ## Consuming a chart
 

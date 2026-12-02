@@ -1,12 +1,46 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
 apiVersion: v2
 name: common
 description: A Helm library chart of shared templates for app and media-server charts
+# library, not application: it renders nothing on its own and is not
+# installable - see https://helm.sh/docs/topics/library_charts/.
 type: library
+
 # Owned by the release pipeline (.github/workflows/release.yml) - never bump
 # this by hand. See scripts/bump-versions.sh.
 version: 0.1.2
+
+# No appVersion: a library chart wraps no application of its own, so there is
+# no running version to report. Every app chart that depends on this one
+# carries its own appVersion for the thing it actually deploys.
+
+# The only core Kubernetes API this chart's templates render that has a real
+# version floor: _hpa.tpl emits autoscaling/v2, GA since 1.23 (v2beta2/v2beta1
+# before that). Every other API group used here (postgresql.cnpg.io,
+# redis.redis.opstreelabs.in, gateway.networking.k8s.io, monitoring.coreos.com,
+# gateway.envoyproxy.io, argocd-image-updater.argoproj.io) is a CRD installed
+# by its own operator, not a core API with a kubeVersion-linked floor.
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - library
+  - common
+  - helpers
+  - gitops
+
 home: https://github.com/t-v/charts/tree/main/charts/common
 sources:
   - https://github.com/t-v/charts
+
 maintainers:
   - name: t-v
+    url: https://github.com/t-v
+
+# Vendored as icon.png next to this file (Helm requires icon: to be a URL, not
+# a relative path - see https://github.com/helm/helm/issues/12058 - so a
+# vendored icon needs a URL back to wherever it is actually committed).
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/common/icon.png
+
+annotations:
+  artifacthub.io/category: integration
+  artifacthub.io/license: MIT

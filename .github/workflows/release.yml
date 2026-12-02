@@ -34,8 +34,11 @@ permissions:
   contents: write # to push version-bump commits and tags
   packages: write # to push to ghcr.io
 
+# Same repo-variable source as validate.yml - see the comment there. Both
+# workflows pin to the same HELM_VERSION this way without duplicating it.
 env:
   REGISTRY: ghcr.io/t-v/charts
+  HELM_VERSION: ${{ vars.HELM_VERSION }}
 
 jobs:
   # ---------------------------------------------------------------- real release
@@ -71,13 +74,33 @@ jobs:
           echo "charts=$changed" >> "$GITHUB_OUTPUT"
           echo "Charts to release: $changed"
 
-      - name: Commit version bumps
+      - name: Regenerate schema and docs for bumped charts
+        # A version bump alone makes a committed README stale - its version
+        # badge is rendered from Chart.yaml. Rerunning this here, inside the
+        # SAME commit as the bump, means the registry never serves a chart
+        # whose README disagrees with its own Chart.yaml for even one commit.
+        if: steps.bump.outputs.charts != '[]'
+        run: |
+          ./scripts/regenerate-chart-docs.sh $(echo '${{ steps.bump.outputs.charts }}' | jq -r '.[]')
+        env:
+          HELM_SCHEMA_VERSION: ${{ vars.HELM_SCHEMA_VERSION }}
+          HELM_DOCS_VERSION: ${{ vars.HELM_DOCS_VERSION }}
+
+      - name: Commit version bumps and regenerated docs
         if: steps.bump.outputs.charts != '[]'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add charts/*/Chart.yaml
-          git commit -m "chore(release): bump chart versions [skip ci]"
+          git add charts/*/Chart.yaml charts/*/values.schema.json charts/*/README.md
+          # [skip ci] matters here specifically: GitHub's native skip-ci
+          # handling applies to `push` and `pull_request` triggers - this
+          # repo's validate.yml listens on push, so without the marker this
+          # commit would re-trigger validate, which would re-trigger
+          # release, on a commit that only contains already-validated
+          # content and a version bump. It does NOT suppress workflow_run,
+          # so this has no effect on release.yml itself - only on starting a
+          # redundant second validate/release cycle for the same change.
+          git commit -m "chore(release): bump chart versions, regenerate schema and docs [skip ci]"
           # Push to main explicitly - HEAD is detached at head_sha after the
           # checkout above, so a plain `git push` has no upstream to infer.
           git push origin HEAD:main
@@ -106,7 +129,7 @@ jobs:
 
       - uses: azure/setup-helm@v5
         with:
-          version: "v4.3.2"
+          version: ${{ env.HELM_VERSION }}
 
       - run: helm dependency build "charts/${{ matrix.chart }}"
 
@@ -126,7 +149,7 @@ jobs:
 
       - uses: azure/setup-helm@v5
         with:
-          version: "v4.3.2"
+          version: ${{ env.HELM_VERSION }}
 
       - name: Compute prerelease version
         id: ver
