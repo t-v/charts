@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for metube.
+# This is a YAML-formatted file.
+
+# -- The MeTube image. See https://github.com/alexta69/metube/pkgs/container/metube.
+image:
+  repository: ghcr.io/alexta69/metube
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8081
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default.
+#
+# ⚠️ MeTube has NO authentication of its own. If you expose this on a public
+# hostname, put an auth proxy (Authelia ExtAuthz or equivalent) in front of
+# it first - see the consuming repo's own SecurityPolicy / extra-manifests
+# equivalent for the reference shape. The upstream chart is written assuming
+# that guard already exists, so there is nothing in this chart stopping an
+# unauthenticated route on its own.
+#
+# A route that fetches a completed download back out behaves like any other
+# large-body response: a gateway with a short default request timeout can
+# truncate it silently (headers already sent, body cut) or return a visible
+# 504 (nothing sent yet). Raise `timeouts.request` per path if that applies
+# to your gateway - see charts/common's httproute helper.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+
+# -- Download storage. Disabled by default - a consuming GitOps repo should
+# promote this to a real NFS-backed or Longhorn-backed volume through its
+# own values override, matching `mountPath: /downloads`.
+#
+# ⚠️ MeTube persists its download queue to `STATE_DIR` (`/downloads/.metube`
+# by default) and replays it on every restart. A memory limit sized from
+# idle usage alone is a trap here: if a limit this small OOM-kills the pod
+# mid-queue, the replayed queue on restart is the EXACT workload that
+# triggered the kill, and the pod OOM-loops without ever draining a single
+# item. Size `resources.limits.memory` from a real queue under load, not
+# from idle footprint - see the note on `resources` below.
+volumes: []
+volumeMounts: []
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment running recent images
+# (which bundle a BgUtils POT provider Node.js process alongside the Python
+# app). Deliberately NO cpu limit - CFS throttling starves health handlers
+# and shows up as mysterious probe failures and restarts rather than as
+# slowness.
+#
+# 2Gi of headroom is not itself a measurement - it covers Python + the POT
+# provider + several concurrent yt-dlp/ffmpeg extractions
+# (MAX_CONCURRENT_DOWNLOADS, default 3). Bound the peak via that env var
+# before raising this ceiling again if it is ever hit.
+resources:
+  requests:
+    cpu: 10m
+    memory: 96Mi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
