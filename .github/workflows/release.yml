@@ -1,0 +1,147 @@
+name: release
+
+# Publishes charts to ghcr.io/t-v/charts as OCI artifacts, one version per
+# chart. Two independent triggers, which must never be allowed to collide
+# on a real release tag - see the "prerelease" job for why.
+#
+#   push to main         -> bump-versions.sh decides per-chart real versions,
+#                            tags <chart>-v<semver>, packages and pushes.
+#   workflow_dispatch     -> packages the CURRENT working tree of one chart
+#                            as a throwaway 0.0.0-<branch>.<shortsha>
+#                            prerelease, for testing a branch/fork's chart
+#                            from a real consumer before it merges. Never
+#                            touches Chart.yaml, never creates a git tag.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "charts/**"
+  workflow_dispatch:
+    inputs:
+      chart:
+        description: "Chart to publish a prerelease build of (directory name under charts/)"
+        required: true
+        type: string
+
+permissions:
+  contents: write # to push version-bump commits and tags
+  packages: write # to push to ghcr.io
+
+env:
+  REGISTRY: ghcr.io/t-v/charts
+
+jobs:
+  # ---------------------------------------------------------------- real release
+  bump-and-tag:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      charts: ${{ steps.bump.outputs.charts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # bump-versions.sh walks `git log <last-tag>..HEAD`
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute version bumps
+        id: bump
+        run: |
+          ./scripts/bump-versions.sh
+          # Re-derive which charts actually changed, as a JSON array, by
+          # diffing Chart.yaml version lines against the last commit.
+          changed="$(git diff --name-only -- 'charts/*/Chart.yaml' \
+            | sed -E 's#^charts/([^/]+)/Chart.yaml#\1#' | sort -u | jq -R -s -c 'split("\n")[:-1]')"
+          echo "charts=$changed" >> "$GITHUB_OUTPUT"
+          echo "Charts to release: $changed"
+
+      - name: Commit version bumps
+        if: steps.bump.outputs.charts != '[]'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add charts/*/Chart.yaml
+          git commit -m "chore(release): bump chart versions [skip ci]"
+          git push
+
+      - name: Tag each released chart
+        if: steps.bump.outputs.charts != '[]'
+        run: |
+          for chart in $(echo '${{ steps.bump.outputs.charts }}' | jq -r '.[]'); do
+            version="$(sed -n 's/^version:[[:space:]]*//p' "charts/$chart/Chart.yaml" | head -1)"
+            tag="${chart}-v${version}"
+            git tag "$tag"
+            git push origin "$tag"
+          done
+
+  publish:
+    needs: bump-and-tag
+    if: needs.bump-and-tag.outputs.charts != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chart: ${{ fromJson(needs.bump-and-tag.outputs.charts) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main # the bump-and-tag commit just pushed
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v4.3.2"
+
+      - run: helm dependency build "charts/${{ matrix.chart }}"
+
+      - run: helm package "charts/${{ matrix.chart }}" --destination /tmp/pkg
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - run: helm push /tmp/pkg/${{ matrix.chart }}-*.tgz "oci://${{ env.REGISTRY }}"
+
+  # ---------------------------------------------------------- branch prerelease
+  prerelease:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v4.3.2"
+
+      - name: Compute prerelease version
+        id: ver
+        run: |
+          chart="${{ inputs.chart }}"
+          [[ -d "charts/$chart" ]] || { echo "::error::charts/$chart does not exist"; exit 1; }
+          branch="$(git rev-parse --abbrev-ref HEAD | tr -c 'a-zA-Z0-9' '-')"
+          sha="$(git rev-parse --short HEAD)"
+          # A SemVer PRERELEASE segment, never a real release line - it sorts
+          # BELOW every 0.0.1+ tag, so it can never be mistaken for, or
+          # accidentally satisfy, a real version constraint in a consumer's
+          # Chart.yaml. Nothing here writes to Chart.yaml or creates a git tag.
+          version="0.0.0-${branch}.${sha}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "chart=$chart" >> "$GITHUB_OUTPUT"
+
+      - name: Package with the prerelease version (working tree, uncommitted Chart.yaml edit)
+        run: |
+          chart="${{ steps.ver.outputs.chart }}"
+          helm dependency build "charts/$chart"
+          sed -i "0,/^version:[[:space:]]*.*/{s/^version:[[:space:]]*.*/version: ${{ steps.ver.outputs.version }}/}" \
+            "charts/$chart/Chart.yaml"
+          helm package "charts/$chart" --destination /tmp/pkg
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - run: helm push /tmp/pkg/*.tgz "oci://${{ env.REGISTRY }}"
+
+      - run: |
+          echo "### Prerelease published :rocket:" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "oci://${{ env.REGISTRY }}/${{ steps.ver.outputs.chart }}  version: ${{ steps.ver.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Point a consuming Application's \`targetRevision\` at this exact version to test this branch, then remove the pin before merging." >> "$GITHUB_STEP_SUMMARY"

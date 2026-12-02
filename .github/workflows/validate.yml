@@ -1,0 +1,120 @@
+name: validate
+
+# Runs on every PR, INCLUDING from forks. A fork PR gets the default
+# read-only GITHUB_TOKEN (this is `pull_request`, never
+# `pull_request_target`), so it can lint and test but cannot push anything -
+# publishing only happens in release.yml, which never triggers on a PR.
+on:
+  pull_request:
+    paths:
+      - "charts/**"
+      - ".ci/**"
+      - ".github/workflows/validate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "charts/**"
+      - ".ci/**"
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: "v4.3.2"
+  # ghcr.io/dadav/helm-schema requires the `v` prefix on its tags.
+  HELM_SCHEMA_VERSION: "v0.24.0"
+  # ghcr.io/norwoodj/helm-docs also requires the `v` prefix.
+  HELM_DOCS_VERSION: "v1.15.1"
+  # helmunittest/helm-unittest tags are `<helm-version>-<plugin-version>`,
+  # not the plugin version alone.
+  HELM_UNITTEST_IMAGE_TAG: "4.3.2-1.3.0"
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      charts: ${{ steps.find.outputs.charts }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: find
+        run: |
+          charts=$(find charts -mindepth 1 -maxdepth 1 -type d -exec test -e '{}/Chart.yaml' \; -print \
+            | xargs -n1 basename | sort | jq -R -s -c 'split("\n")[:-1]')
+          echo "charts=$charts" >> "$GITHUB_OUTPUT"
+          echo "Found charts: $charts"
+
+  lint-and-schema:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJson(needs.discover.outputs.charts) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Build chart dependencies
+        run: helm dependency build "charts/${{ matrix.chart }}"
+
+      - name: helm lint
+        run: helm lint "charts/${{ matrix.chart }}"
+
+      - name: helm template renders
+        # Library charts (common) are not installable on their own - skip the
+        # render check for them, lint above already covers their syntax.
+        run: |
+          if [ "$(yq '.type' "charts/${{ matrix.chart }}/Chart.yaml")" = "library" ]; then
+            echo "library chart, skipping helm template"
+          else
+            helm template test "charts/${{ matrix.chart }}" > /dev/null
+          fi
+
+      - name: Verify values.schema.json is up to date
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/home/helm-schema" -w /home/helm-schema \
+            ghcr.io/dadav/helm-schema:${{ env.HELM_SCHEMA_VERSION }} \
+            -c "charts/${{ matrix.chart }}" -k additionalProperties -K --check
+
+      - name: Verify README.md is up to date
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/helm-docs" \
+            ghcr.io/norwoodj/helm-docs:${{ env.HELM_DOCS_VERSION }} \
+            --chart-search-root=/helm-docs/charts \
+            --chart-to-generate "/helm-docs/charts/${{ matrix.chart }}" \
+            --dry-run > /tmp/generated-readme.md
+          if ! diff -q /tmp/generated-readme.md "charts/${{ matrix.chart }}/README.md" > /dev/null 2>&1; then
+            echo "::error::charts/${{ matrix.chart }}/README.md is stale - run 'docker run --rm -v \$PWD:/helm-docs ghcr.io/norwoodj/helm-docs:${{ env.HELM_DOCS_VERSION }} --chart-search-root=/helm-docs/charts' and commit the result"
+            diff "charts/${{ matrix.chart }}/README.md" /tmp/generated-readme.md || true
+            exit 1
+          fi
+
+  unittest:
+    needs: discover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Build test-chart dependencies
+        # Every wrapper chart under .ci/test-charts/ depends on the real
+        # chart it exercises via file://../../../charts/<name> - see
+        # .ci/test-charts/common-test/Chart.yaml for why library charts need
+        # this indirection at all.
+        run: |
+          for d in .ci/test-charts/*/; do
+            helm dependency build "$d"
+          done
+
+      - name: helm unittest
+        run: |
+          docker run --rm -v "$PWD:/apps" -w /apps \
+            helmunittest/helm-unittest:${{ env.HELM_UNITTEST_IMAGE_TAG }} \
+            $(find .ci/test-charts -mindepth 1 -maxdepth 1 -type d)
