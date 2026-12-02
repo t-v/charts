@@ -97,6 +97,27 @@ jobs:
             helm template test "charts/${{ matrix.chart }}" > /dev/null
           fi
 
+      - name: helm unittest
+        # An APP chart's own charts/<name>/tests/*.yaml, run directly
+        # against the real chart - separate from the `unittest` job below,
+        # which only exercises the `common` LIBRARY chart's templates
+        # through its .ci/test-charts/ wrapper (a library chart has no
+        # values of its own to render against, hence the indirection - see
+        # that chart's own comment). Skipped for a chart with no tests/
+        # directory yet, and for `common` itself, which is covered there
+        # instead.
+        #
+        # Same --user/-e HOME=/tmp requirement as the `unittest` job - see
+        # its own comment for why both are needed together under Helm 4.
+        run: |
+          if [ -d "charts/${{ matrix.chart }}/tests" ]; then
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/apps" -w /apps \
+              helmunittest/helm-unittest:${{ env.HELM_UNITTEST_IMAGE_TAG }} \
+              "charts/${{ matrix.chart }}"
+          else
+            echo "charts/${{ matrix.chart }} has no tests/ directory, skipping"
+          fi
+
       - name: Verify values.schema.json is up to date
         run: |
           docker run --rm --user "$(id -u):$(id -g)" \

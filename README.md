@@ -145,7 +145,7 @@ read-only `GITHUB_TOKEN` and cannot publish anything.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `validate.yml` | every PR; push to `main` | `helm dependency build`, `helm lint`, `helm template`, `helm-schema --check`, `helm-docs --dry-run` diff, `helm-unittest` |
+| `validate.yml` | every PR; push to `main` | `helm dependency build`, `helm lint`, `helm template`, `helm-schema --check`, `helm-docs --dry-run` diff, `helm-unittest` (each app chart's own `tests/`, plus `common`'s `.ci/test-charts/common-test` wrapper) |
 | `release.yml` | `validate.yml` completing on `main` (only acts if it succeeded); `workflow_dispatch` | bump-versions.sh, regenerate schema/docs, tag, `helm package`, `helm push` to `oci://ghcr.io/t-v/charts` |
 
 Pinned tool versions (`HELM_VERSION`, `HELM_SCHEMA_VERSION`, `HELM_DOCS_VERSION`,
