@@ -4,18 +4,25 @@ name: release
 # chart. Two independent triggers, which must never be allowed to collide
 # on a real release tag - see the "prerelease" job for why.
 #
-#   push to main         -> bump-versions.sh decides per-chart real versions,
-#                            tags <chart>-v<semver>, packages and pushes.
+#   validate completes   -> ONLY if validate.yml's run on main succeeded.
+#                            bump-versions.sh decides per-chart real
+#                            versions, tags <chart>-v<semver>, packages and
+#                            pushes. Never runs on a red validate - a chart
+#                            whose README is stale, whose schema is stale,
+#                            or whose templates fail lint/unittest must
+#                            never reach the registry. See the `if:` on
+#                            bump-and-tag below; it is the whole point of
+#                            using workflow_run instead of push here.
 #   workflow_dispatch     -> packages the CURRENT working tree of one chart
 #                            as a throwaway 0.0.0-<branch>.<shortsha>
 #                            prerelease, for testing a branch/fork's chart
 #                            from a real consumer before it merges. Never
 #                            touches Chart.yaml, never creates a git tag.
 on:
-  push:
+  workflow_run:
+    workflows: ["validate"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "charts/**"
   workflow_dispatch:
     inputs:
       chart:
@@ -33,13 +40,23 @@ env:
 jobs:
   # ---------------------------------------------------------------- real release
   bump-and-tag:
-    if: github.event_name == 'push'
+    # Gate on validate.yml's own conclusion for the SAME commit, not merely
+    # on the push having happened. A workflow_run event fires regardless of
+    # whether the triggering workflow passed - without this check, a red
+    # validate run would still publish.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       charts: ${{ steps.bump.outputs.charts }}
     steps:
       - uses: actions/checkout@v5
         with:
+          # Pin to the exact commit validate.yml validated - not whatever
+          # main has become since (another push could have landed in the
+          # gap between validate finishing and this job starting).
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0 # bump-versions.sh walks `git log <last-tag>..HEAD`
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -61,7 +78,9 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add charts/*/Chart.yaml
           git commit -m "chore(release): bump chart versions [skip ci]"
-          git push
+          # Push to main explicitly - HEAD is detached at head_sha after the
+          # checkout above, so a plain `git push` has no upstream to infer.
+          git push origin HEAD:main
 
       - name: Tag each released chart
         if: steps.bump.outputs.charts != '[]'

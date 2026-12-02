@@ -11,6 +11,10 @@ description: >-
 type: application
 version: 0.0.0
 dependencies:
+  # A RANGE, not a pin. charts/common/Chart.yaml's version is owned by the
+  # release pipeline (scripts/bump-versions.sh) and moves on every commit
+  # that touches charts/common - a pinned version here would need a manual
+  # bump on every single release and go stale between them.
   - name: common
-    version: 0.1.0
+    version: ">=0.1.0"
     repository: "file://../../../charts/common"
