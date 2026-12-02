@@ -1,0 +1,146 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for audiobookshelf.
+# This is a YAML-formatted file.
+
+# -- The Audiobookshelf image. See https://github.com/advplyr/audiobookshelf/pkgs/container/audiobookshelf.
+#
+# ⚠️ Pin to a specific version rather than `:latest`. Audiobookshelf
+# migrates its SQLite schema on startup - an unattended jump across
+# releases is not something to discover while the pod is already
+# restarting.
+image:
+  repository: ghcr.io/advplyr/audiobookshelf
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- SQLite on a network-attached config volume. Two pods holding it during
+# a rolling update risks corruption, because SQLite's locking relies on
+# shared memory a network filesystem does not provide coherently.
+strategyType: Recreate
+
+# -- Audiobookshelf has NO PUID/PGID support - that is a LinuxServer
+# convention and this is an upstream image. Its own docker-compose ships
+# `user:` commented out, which means it runs as ROOT by default. Most
+# NFS-style exports squash root to an unprivileged UID/GID, so root cannot
+# write to them - set this to whatever UID/GID owns the actual storage.
+podSecurityContext:
+  runAsUser: 99
+  runAsGroup: 100
+  fsGroup: 100
+
+# -- Service configuration.
+#
+# ⚠️ port is 80 INSIDE the container, not the 13378 upstream's own
+# docker-compose exposes on the host side - that number is only the
+# conventional external port in upstream's own compose file, and using it
+# here yields a Service pointing at nothing.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- /healthcheck is the documented endpoint and needs no auth, so it keeps
+# working once an auth proxy is put in front of the app - a probe pointed
+# at `/` would start failing the moment the app began redirecting to a
+# login.
+#
+# Timeouts are deliberately generous for a config volume backed by NFS or
+# similar network storage, which can legitimately stall under load.
+# Liveness is slower (only it can kill the pod); readiness is tighter
+# because it only removes the pod from Service endpoints.
+livenessProbe:
+  httpGet:
+    path: /healthcheck
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+  successThreshold: 1
+readinessProbe:
+  httpGet:
+    path: /healthcheck
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+# -- First start creates the SQLite database and runs every migration
+# before the port binds. Exceeding the budget gets the container
+# SIGKILLed mid-setup, which then repeats forever - and the logs just
+# stop, with no error, because nothing actually failed. 60 x 5s = 300s.
+startupProbe:
+  httpGet:
+    path: /healthcheck
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+
+# -- Library volumes (audiobooks, ebooks, etc). Empty by default - a
+# consuming GitOps repo mounts its own media shares here through its own
+# values override. See `volumeMounts` for where each should land.
+volumes: []
+
+# -- Mount points matching `volumes` above. Audiobookshelf expects distinct
+# library roots; a consumer sharing a library with another manager (a
+# dedicated comic/manga server, for example) should mount it read-only
+# here to avoid two tools reorganising the same files.
+volumeMounts: []
+
+# -- Config (SQLite DB + settings) and metadata (covers, cache, backups)
+# storage. Disabled by default - a consuming GitOps repo should promote
+# both to real persistent storage through its own values override. Kept
+# as two separate entries upstream because metadata is bulky and
+# regenerable while config is not - a future metadata purge should not be
+# able to touch the database.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+  metadata:
+    enabled: false
+    mountPath: "/metadata"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Requests are a scheduling floor, not the peak. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and surfaces as
+# mysterious probe failures rather than as slowness.
+#
+# The memory limit is generous because audio probing and cover extraction
+# spike well above idle - sizing a limit from a resting pod risks an OOM
+# loop under real use.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 2Gi
+
+# -- Must stay disabled: a second replica would open the same SQLite
+# database.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80

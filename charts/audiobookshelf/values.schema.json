@@ -1,0 +1,737 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "description": "Must stay disabled: a second replica would open the same SQLite\ndatabase.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "name": {
+                "default": "TZ",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "UTC",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "env",
+      "type": "array"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and `common.imageupdater` derive an ImageUpdater entry for each with\n`updateStrategy: digest` and a helm write-back target pointing at this exact\npath - so the resolved `\u003ctag\u003e\ntag and a bad image is revertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"              # the updater appends\n    # updateStrategy: digest    # default; overridable per entry\n    # alias: redis              # defaults to the key\n    # allowTags: \"regexp:^v7\\\\.\"\n    # ignoreTags: [\"latest\"]\n    # pullSecret: \"\"\n    # platforms: [\"linux/amd64\"]\n    # enabled: false            # keep the value, drop it from the CR\n```",
+      "required": [],
+      "title": "extraImages"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The Audiobookshelf image. See https://github.com/advplyr/audiobookshelf/pkgs/container/audiobookshelf.\n\n⚠️ Pin to a specific version rather than `:latest`. Audiobookshelf\nmigrates its SQLite schema on startup - an unattended jump across\nreleases is not something to discover while the pod is already\nrestarting.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/advplyr/audiobookshelf",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "/healthcheck is the documented endpoint and needs no auth, so it keeps\nworking once an auth proxy is put in front of the app - a probe pointed\nat `/` would start failing the moment the app began redirecting to a\nlogin.\n\nTimeouts are deliberately generous for a config volume backed by NFS or\nsimilar network storage, which can legitimately stall under load.\nLiveness is slower (only it can kill the pod); readiness is tighter\nbecause it only removes the pod from Service endpoints.",
+      "properties": {
+        "failureThreshold": {
+          "default": 5,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthcheck",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 30,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "successThreshold": {
+          "default": 1,
+          "title": "successThreshold",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold",
+        "successThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Config (SQLite DB + settings) and metadata (covers, cache, backups)\nstorage. Disabled by default - a consuming GitOps repo should promote\nboth to real persistent storage through its own values override. Kept\nas two separate entries upstream because metadata is bulky and\nregenerable while config is not - a future metadata purge should not be\nable to touch the database.\n\nSee `persistence` in the `common` library chart's values for the full\nshape (`nfs:`, `backup:`, `mountPath:`).",
+      "properties": {
+        "config": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/config",
+              "title": "mountPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "mountPath"
+          ],
+          "title": "config",
+          "type": "object"
+        },
+        "metadata": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/metadata",
+              "title": "mountPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "mountPath"
+          ],
+          "title": "metadata",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config",
+        "metadata"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Audiobookshelf has NO PUID/PGID support - that is a LinuxServer\nconvention and this is an upstream image. Its own docker-compose ships\n`user:` commented out, which means it runs as ROOT by default. Most\nNFS-style exports squash root to an unprivileged UID/GID, so root cannot\nwrite to them - set this to whatever UID/GID owns the actual storage.",
+      "properties": {
+        "fsGroup": {
+          "default": 100,
+          "title": "fsGroup",
+          "type": "integer"
+        },
+        "runAsGroup": {
+          "default": 100,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsUser": {
+          "default": 99,
+          "title": "runAsUser",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runAsUser",
+        "runAsGroup",
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthcheck",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "successThreshold": {
+          "default": 1,
+          "title": "successThreshold",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold",
+        "successThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "resources": {
+      "description": "Requests are a scheduling floor, not the peak. Deliberately NO cpu\nlimit - CFS throttling starves health handlers and surfaces as\nmysterious probe failures rather than as slowness.\n\nThe memory limit is generous because audio probing and cover extraction\nspike well above idle - sizing a limit from a resting pod risks an OOM\nloop under real use.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "2Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "50m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "256Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": true,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "description": "Service configuration.\n\n⚠️ port is 80 INSIDE the container, not the 13378 upstream's own\ndocker-compose exposes on the host side - that number is only the\nconventional external port in upstream's own compose file, and using it\nhere yields a Service pointing at nothing.",
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "http",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "port": {
+                        "default": 80,
+                        "title": "port",
+                        "type": "integer"
+                      },
+                      "protocol": {
+                        "default": "TCP",
+                        "title": "protocol",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "port",
+                      "protocol"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "ports",
+              "type": "array"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "First start creates the SQLite database and runs every migration\nbefore the port binds. Exceeding the budget gets the container\nSIGKILLed mid-setup, which then repeats forever - and the logs just\nstop, with no error, because nothing actually failed. 60 x 5s = 300s.",
+      "properties": {
+        "failureThreshold": {
+          "default": 60,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthcheck",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 5,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "SQLite on a network-attached config volume. Two pods holding it during\na rolling update risks corruption, because SQLite's locking relies on\nshared memory a network filesystem does not provide coherently.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "description": "Mount points matching `volumes` above. Audiobookshelf expects distinct\nlibrary roots; a consumer sharing a library with another manager (a\ndedicated comic/manga server, for example) should mount it read-only\nhere to avoid two tools reorganising the same files.",
+      "items": {
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "Library volumes (audiobooks, ebooks, etc). Empty by default - a\nconsuming GitOps repo mounts its own media shares here through its own\nvalues override. See `volumeMounts` for where each should land.",
+      "items": {
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "strategyType",
+    "podSecurityContext",
+    "services",
+    "ingress",
+    "env",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "volumes",
+    "volumeMounts",
+    "persistence",
+    "serviceAccount",
+    "resources",
+    "autoscaling"
+  ],
+  "type": "object"
+}

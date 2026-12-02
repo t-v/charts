@@ -1,0 +1,63 @@
+suite: audiobookshelf deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "2.36.1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/advplyr/audiobookshelf:2.36.1
+
+  - it: runs as the configured non-root uid/gid by default
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 99
+      - equal:
+          path: spec.template.spec.securityContext.runAsGroup
+          value: 100
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 100
+
+  - it: exposes the http port from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 80
+
+  - it: mounts no persistent volumes by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes
+
+  - it: mounts config and metadata volumes when persistence is enabled
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/config"
+        metadata:
+          enabled: true
+          mountPath: "/metadata"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: "/config"
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: metadata
+            mountPath: "/metadata"
