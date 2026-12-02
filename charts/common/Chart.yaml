@@ -1,0 +1,12 @@
+apiVersion: v2
+name: common
+description: A Helm library chart of shared templates for app and media-server charts
+type: library
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+home: https://github.com/t-v/charts/tree/main/charts/common
+sources:
+  - https://github.com/t-v/charts
+maintainers:
+  - name: t-v

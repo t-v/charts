@@ -1,0 +1,27 @@
+image:
+  repository: ghcr.io/example/app
+  tag: "1.0.0"
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8080
+        protocol: TCP
+
+autoscaling:
+  enabled: false
+
+resources:
+  requests: {}
+  limits: {}
+
+serviceAccount:
+  create: false
+  annotations: {}
+  name: ""
+  automount: false
+
+podSecurityContext: {}
+securityContext: {}

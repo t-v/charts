@@ -1,0 +1,16 @@
+apiVersion: v2
+name: common-test
+description: >-
+  A throwaway application chart whose only job is to depend on charts/common
+  and give helm-unittest something installable to render. A library chart
+  cannot be rendered or tested on its own - see
+  https://github.com/helm-unittest/helm-unittest/issues/171.
+#
+# NOT published. This directory lives under .ci/, outside charts/, so the
+# release pipeline's chart-discovery glob never packages or tags it.
+type: application
+version: 0.0.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: "file://../../../charts/common"

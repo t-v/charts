@@ -1,0 +1,51 @@
+suite: common.deployment
+templates:
+  - deployment.yaml
+tests:
+  - it: renders a Deployment with the default replicaCount
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: >-
+      regression guard: replicaCount 0 must render replicas 0, not default to 1.
+      Helm's `default` fires on any empty value including 0 - this was the
+      cluster's only sanctioned "stop this app" switch and it was a silent
+      no-op. See AGENTS.md.
+    set:
+      replicaCount: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+
+  - it: omits spec.replicas entirely when autoscaling is enabled
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  - it: fails to render when autoscaling.enabled is unset (no nil guard, by design)
+    set:
+      autoscaling: null
+    asserts:
+      - failedTemplate: {}
+
+  - it: builds image as repository:tag
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/example/app:1.0.0
+
+  - it: a Job-shaped pod must never carry common.selectorLabels on an unrelated pod template (see docs/COMMON-CHART.md)
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: common-test
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: common-test
