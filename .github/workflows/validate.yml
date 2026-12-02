@@ -121,7 +121,15 @@ jobs:
         # mkdir __snapshot__/ inside the bind-mounted, runner-owned
         # checkout and gets "permission denied" even when nothing in this
         # repo actually uses matchSnapshot yet.
+        #
+        # -e HOME=/tmp is required ALONGSIDE --user, not instead of it.
+        # Helm 4's WASM plugin runtime (the helm-unittest plugin loads
+        # through it) writes a wazero compilation cache under
+        # $HOME/.cache on first use. An arbitrary --user has no passwd
+        # entry, so HOME defaults to "/", and the plugin loader fails to
+        # create /.cache with no explanation beyond a WARN log - helm then
+        # reports "unknown command unittest" instead of the real cause.
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/apps" -w /apps \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/apps" -w /apps \
             helmunittest/helm-unittest:${{ env.HELM_UNITTEST_IMAGE_TAG }} \
             $(find .ci/test-charts -mindepth 1 -maxdepth 1 -type d)
