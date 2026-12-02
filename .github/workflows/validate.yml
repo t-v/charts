@@ -113,14 +113,22 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
 
-      - name: Build test-chart dependencies
+      - name: Update test-chart dependencies
         # Every wrapper chart under .ci/test-charts/ depends on the real
         # chart it exercises via file://../../../charts/<name> - see
         # .ci/test-charts/common-test/Chart.yaml for why library charts need
         # this indirection at all.
+        #
+        # `update`, NOT `build`. These wrappers have no committed Chart.lock
+        # (see .gitignore) - `build` reconstructs from a lock file and fails
+        # outright if one is absent or pins a version that no longer exists
+        # on disk. `update` re-resolves the version RANGE in Chart.yaml
+        # against whatever charts/common currently is, every run, which is
+        # the whole point of a wrapper that must never go stale between
+        # common releases.
         run: |
           for d in .ci/test-charts/*/; do
-            helm dependency build "$d"
+            helm dependency update "$d"
           done
 
       - name: helm unittest
