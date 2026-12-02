@@ -15,7 +15,8 @@ from a registry, never a path into someone's GitOps tree.
 ```
 charts/<name>/          a publishable chart - Chart.yaml, values.yaml,
                          values.schema.json, README.md, templates/
-                         [artifacthub-repo.yml] if registered on Artifact Hub
+                         [artifacthub-repo.yml] [README.md.gotmpl] if
+                         registered on Artifact Hub
 charts/common/           the shared library chart every app chart in this
                          repo may depend on (type: library)
 .ci/test-charts/<name>-test/
@@ -57,6 +58,13 @@ has no clean fit for every chart here (a library chart with no application of
 its own, a notification gateway that is neither "integration-delivery" nor
 "streaming-messaging" in Artifact Hub's sense), and feeding its ML classifier
 a wrong label is worse than leaving a chart uncategorized.
+
+A chart registered on Artifact Hub also carries a `README.md.gotmpl` -
+`helm-docs`' default template plus one line for the repository badge
+(`t-v-charts-<name>`, matching the slug Artifact Hub assigns an OCI
+repository registered as described above). `helm-docs` auto-detects this
+file per chart directory with no extra flag; a chart not yet registered
+has no `README.md.gotmpl` and gets the tool's own default template instead.
 
 ## Every chart must carry
 
