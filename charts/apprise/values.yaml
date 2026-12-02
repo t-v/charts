@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for apprise.
+# This is a YAML-formatted file.
+
+# -- The Apprise API image. See https://github.com/caronc/apprise-api/pkgs/container/apprise.
+image:
+  repository: ghcr.io/caronc/apprise
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+# -- Service configuration.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8000
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# ⚠️ apprise-api has NO authentication of its own. Every one of its config
+# endpoints (`/cfg/<key>`, `/json/urls/<key>`) can be read and rewritten by
+# anyone who can reach this route, and those URLs carry the credentials for
+# every downstream notification service it talks to. Put an auth proxy
+# (Authelia ExtAuthz or equivalent) in front of the public hostname before
+# enabling this - see the consuming repo's own SecurityPolicy /
+# extra-manifests equivalent for the reference shape.
+ingress:
+  enabled: false
+  hosts: []
+
+env:
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+  - name: APPRISE_STATEFUL_MODE
+    value: "simple"
+  - name: APPRISE_WORKER_COUNT
+    value: "1"
+  - name: APPRISE_ADMIN
+    value: "y"
+
+# -- `packaging` is not bundled in the upstream image but is required by the
+# bundled supervisord startup script on recent `latest` builds.
+command:
+  - /bin/sh
+  - -c
+  - |
+    python -m pip install --no-cache-dir packaging && exec /opt/apprise/webapp/supervisord-startup
+
+livenessProbe:
+  httpGet:
+    path: /status
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /status
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+
+# -- Config storage. Disabled by default - apprise-api keeps its notification
+# URL config here, so a consuming GitOps repo should promote this to a real
+# NFS-backed or Longhorn-backed PV through its own values override rather
+# than running with ephemeral storage.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as mysterious
+# probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 256Mi
+  limits:
+    memory: 640Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
