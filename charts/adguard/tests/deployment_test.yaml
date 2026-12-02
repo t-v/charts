@@ -1,0 +1,63 @@
+suite: adguard deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "v0.107.80"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: adguard/adguardhome:v0.107.80
+
+  - it: exposes the web UI, DNS and DHCP ports from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 3000
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: dns-udp
+            containerPort: 53
+            protocol: UDP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: dhcp
+            containerPort: 784
+            protocol: UDP
+
+  - it: mounts no persistent volumes by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.volumes
+
+  - it: mounts config and work volumes when persistence is enabled
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/opt/adguardhome/conf"
+        work:
+          enabled: true
+          mountPath: "/opt/adguardhome/work"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: "/opt/adguardhome/conf"
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: work
+            mountPath: "/opt/adguardhome/work"

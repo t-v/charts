@@ -1,0 +1,43 @@
+suite: adguard persistence
+templates:
+  - templates/persistence.yaml
+tests:
+  - it: renders nothing by default (both persistence entries disabled)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a static NFS PV+PVC pair per enabled entry
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/opt/adguardhome/conf"
+          nfs:
+            server: nas.example.com
+            path: /export/adguard/conf
+          size: 5Gi
+        work:
+          enabled: true
+          mountPath: "/opt/adguardhome/work"
+          nfs:
+            server: nas.example.com
+            path: /export/adguard/work
+          size: 5Gi
+    asserts:
+      - hasDocuments:
+          count: 4
+      - documentIndex: 0
+        isKind:
+          of: PersistentVolume
+      - documentIndex: 0
+        equal:
+          path: spec.nfs.path
+          value: /export/adguard/conf
+      - documentIndex: 1
+        isKind:
+          of: PersistentVolume
+      - documentIndex: 1
+        equal:
+          path: spec.nfs.path
+          value: /export/adguard/work
