@@ -1,0 +1,20 @@
+suite: deluge service
+templates:
+  - templates/service.yaml
+tests:
+  - it: renders three Services - main, daemon and torrent
+    asserts:
+      - hasDocuments:
+          count: 3
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-deluge-daemon
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-deluge
+      - documentIndex: 2
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-deluge-torrent

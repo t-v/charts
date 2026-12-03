@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for deluge.
+# This is a YAML-formatted file.
+
+# -- The Deluge image. See https://github.com/linuxserver/docker-deluge/pkgs/container/deluge.
+image:
+  repository: ghcr.io/linuxserver/deluge
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+# -- Service configuration. Deluge exposes three distinct ports: the web
+# UI, the daemon port for remote clients (Thin Client / other UIs
+# connecting to this instance), and the BitTorrent port itself.
+#
+# The torrent Service is ClusterIP by default here - a consumer wanting
+# inbound BitTorrent connections to actually reach this pod from the
+# internet should override its type to NodePort (and set a real
+# `nodePort`) or LoadBalancer, since neither works meaningfully behind a
+# typical HTTP(S) gateway.
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8112
+        protocol: TCP
+  daemon:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: daemon
+        port: 58846
+        protocol: TCP
+  torrent:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: torrent-tcp
+        port: 6881
+        protocol: TCP
+      - name: torrent-udp
+        port: 6881
+        protocol: UDP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+# `service: main` routes to the web UI - the only one of the three
+# Services that makes sense behind an HTTP(S) gateway.
+ingress:
+  enabled: false
+  service: main
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+
+# -- Download/library volumes. Empty by default - a consuming GitOps repo
+# mounts its own download share here through its own values override.
+volumes: []
+volumeMounts: []
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
