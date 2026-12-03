@@ -1,0 +1,55 @@
+suite: bindery deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "1.42.1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/vavallee/bindery:1.42.1
+
+  - it: exposes the http port from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8787
+
+  - it: runs as non-root with a read-only root filesystem by default
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+
+  - it: always mounts a writable tmp volume (readOnlyRootFilesystem leaves nowhere else)
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: tmp
+            mountPath: "/tmp"
+
+  - it: mounts the config volume when persistence is enabled
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/config"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: "/config"
