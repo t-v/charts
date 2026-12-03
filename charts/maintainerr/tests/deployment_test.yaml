@@ -1,0 +1,37 @@
+suite: maintainerr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:124b53cfec9c17dae03a69243b0a2e7b6de740150112b5210b784ce8fa0a2852"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/maintainerr/maintainerr:latest@sha256:124b53cfec9c17dae03a69243b0a2e7b6de740150112b5210b784ce8fa0a2852
+
+  - it: splits liveness and readiness across /live and /ready
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /api/health/live
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /api/health/ready
+
+  - it: runs as the fixed 1000:1000 uid/gid
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1000

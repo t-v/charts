@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for maintainerr.
+# This is a YAML-formatted file.
+#
+# Rule-based library cleanup: collects media that matches a rule (unwatched,
+# unrequested, stale), holds it for a grace period, then removes it from the
+# media server, the *arrs and a request manager.
+#
+# WARNING: This app DELETES MEDIA. Rules do nothing until enabled, and each
+# collection has a configurable hold period before anything is acted on -
+# leave that generous while still learning what a rule actually matches.
+
+# -- The Maintainerr image. See https://github.com/jorenn92/Maintainerr/pkgs/container/maintainerr.
+#
+# The project moved from the `jorenn92` namespace to its own `maintainerr`
+# org. The old path still resolves but is not where releases are published.
+image:
+  repository: ghcr.io/maintainerr/maintainerr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 6246
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- `/live` checks the process only; `/ready` also checks the database and
+# returns 503 while it is unreachable - which is exactly the split these
+# two probes want, so a slow database never triggers a restart loop.
+livenessProbe:
+  httpGet:
+    path: /api/health/live
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /api/health/ready
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 10
+startupProbe:
+  httpGet:
+    path: /api/health/live
+    port: http
+  failureThreshold: 30
+  periodSeconds: 10
+
+# -- Maintainerr runs as a FIXED 1000:1000 and needs its data directory
+# writable, so this cannot live on an NFS export that squashes every
+# client to a different uid/gid and refuses chown - a storage class that
+# honours fsGroup (like Longhorn) is required if persistence is enabled.
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# -- Disabled by default - a consuming GitOps repo should promote this to
+# real persistent storage through its own values override.
+#
+# WARNING: the top-level `enabled: true` form is NOT auto-mounted by
+# common.persistenceVolumes/VolumeMounts (that only applies to the keyed
+# `persistence.<key>` form) - a consuming GitOps repo enabling this must
+# also set `volumes`/`volumeMounts` below to reference the resulting PVC
+# by name (defaults to `<release>-maintainerr` unless `claimName` is set).
+persistence:
+  enabled: false
+
+volumes: []
+volumeMounts: []
+
+serviceAccount:
+  create: true
+  automount: false
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # Weekly anonymous usage ping. Upstream documents it as carrying no
+  # identifier, hostname or IP, but off by default here regardless.
+  - name: TELEMETRY
+    value: "off"
+
+# -- Rule evaluation is bursty - it walks the whole library on a schedule -
+# so the memory limit is well above idle. Deliberately NO cpu limit - CFS
+# throttling starves health handlers and shows up as mysterious probe
+# failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 2Gi
+
+# -- Genuinely single-instance: one SQLite file on a ReadWriteOnce volume.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
