@@ -1,0 +1,825 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "description": "Horizontal Pod Autoscaler configuration.\n\n⚠️ `enabled` must always be set explicitly, even to `false` -\n`common.deployment` reads it with no nil guard and the render fails\notherwise.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "configMaps": {
+      "description": "beets' own configuration, copied into /config by the job rather than\nmounted directly at BEETSDIR - beets writes state.pickle next to its\nconfig file, and a ConfigMap mount is read-only. Copying it fresh every\nrun also means this values file stays the single source of truth; an\nedit here takes effect on the next scheduled run with no manual step.",
+      "properties": {
+        "scripts": {
+          "properties": {
+            "data": {
+              "properties": {
+                "sync-lyrics.py": {
+                  "default": "\"\"\"Project beets' fetched lyrics onto disk in the two forms players read.\n\nbeets keeps lyrics in its own database, and `beet write` would rewrite\nevery other tag with them. So nothing here goes through beets' writer:\nthe sidecar is written from the database, and the audio tag is written\nfrom the sidecar with mediafile, which touches the lyrics field only.\n\nThe sidecar is the source of truth. Whoever wrote it - beets, a\nplayer's own lyrics plugin, or a human with a text editor - wins,\nand the embedded tag is kept in step with it.\n\"\"\"\n\nimport os\nimport re\nimport sys\nfrom pathlib import Path\n\nfrom beets.library import Library\nfrom mediafile import MediaFile, FileTypeError, UnreadableFileError\n\nLIBRARY_DB = os.environ.get(\"BEETS_LIBRARY\", \"/config/library.db\")\nMUSIC_ROOT = os.environ.get(\"BEETS_DIRECTORY\", \"/music\")\nDRY_RUN = os.environ.get(\"LYRICS_DRY_RUN\", \"false\").lower() == \"true\"\nFORCE = os.environ.get(\"LYRICS_FORCE\", \"false\").lower() == \"true\"\nMAX_WRITES = int(os.environ.get(\"LYRICS_MAX_WRITES\", \"0\"))\nSECONDS_PER_LINE = float(os.environ.get(\"LYRICS_MAX_SECONDS_PER_LINE\", \"30\"))\n\nTIMESTAMP = re.compile(r\"^\\s*\\[\\d+:\\d+(?:[.:]\\d+)?\\]\")\n\ncounts = {\n    \"sidecars_written\": 0,\n    \"tags_embedded\": 0,\n    \"already_current\": 0,\n    \"rejected\": 0,\n    \"missing_file\": 0,\n    \"errors\": 0,\n}\n\n\ndef junk_reason(text, synced, length):\n    \"\"\"Return why this text should not be trusted, or None if it looks real.\n\n    LRCLIB is user-contributed and contains vandalised records: the\n    exact-match entry for Rick Astley - Never Gonna Give You Up (id\n    1009665) is the single line \"probe\". Real lyrics run roughly one\n    line every 2-5 seconds, so one line per 30s is permissive by a\n    factor of six and still rejects that by a factor of seven.\n    \"\"\"\n    lines = [ln for ln in text.splitlines() if ln.strip()]\n    if not lines:\n        return \"empty\"\n    if synced:\n        stamped = [ln for ln in lines if TIMESTAMP.match(ln)]\n        if not stamped:\n            return \"no timestamps\"\n        if length and length \u003e 60 and len(stamped) \u003c length / SECONDS_PER_LINE:\n            return \"%d timed lines for %.0fs track\" % (len(stamped), length)\n    elif len(lines) \u003c 2:\n        return \"single-line plain lyrics\"\n    return None\n\n\ndef writes_done():\n    return counts[\"sidecars_written\"] + counts[\"tags_embedded\"]\n\n\ndef main():\n    if not Path(MUSIC_ROOT).is_dir():\n        sys.exit(\"BEETS_DIRECTORY %s is not a directory\" % MUSIC_ROOT)\n\n    # ⚠️ The directory MUST be passed. Recent beets stores item paths\n    # RELATIVE to the library directory, and the Library() default is\n    # ~/Music - omitting it yields paths like /config/Music/... that\n    # silently do not exist, so every track counts as missing_file.\n    lib = Library(LIBRARY_DB, MUSIC_ROOT)\n\n    print(\n        \"syncing lyrics from %s onto %s (dry_run=%s force=%s max_writes=%s)\"\n        % (LIBRARY_DB, MUSIC_ROOT, DRY_RUN, FORCE, MAX_WRITES or \"none\")\n    )\n\n    for item in lib.items():\n        if MAX_WRITES and writes_done() \u003e= MAX_WRITES:\n            print(\"reached LYRICS_MAX_WRITES=%d, stopping early\" % MAX_WRITES)\n            break\n\n        audio = Path(os.fsdecode(item.path))\n        if not audio.exists():\n            counts[\"missing_file\"] += 1\n            continue\n\n        db_text = (item.lyrics or \"\").strip()\n        db_synced = bool(TIMESTAMP.search(db_text or \"\"))\n        sidecar = audio.with_suffix(\".lrc\" if db_synced else \".txt\")\n        existing = None\n        for candidate in (audio.with_suffix(\".lrc\"), audio.with_suffix(\".txt\")):\n            if candidate.exists():\n                existing = candidate\n                break\n\n        # 1. Seed a sidecar from the database when disk has nothing yet.\n        if existing is None:\n            if not db_text:\n                continue\n            reason = junk_reason(db_text, db_synced, item.length)\n            if reason:\n                counts[\"rejected\"] += 1\n                print(\"REJECT db lyrics for %s: %s\" % (audio.name, reason))\n                continue\n            if DRY_RUN:\n                # Nothing was written, so there is nothing for the embed\n                # step to read. Report both and move on.\n                counts[\"sidecars_written\"] += 1\n                counts[\"tags_embedded\"] += 1\n                print(\"WOULD WRITE %s -\u003e %s\" % (sidecar.name, audio.name))\n                continue\n            try:\n                sidecar.write_text(db_text + \"\\n\", encoding=\"utf-8\")\n            except OSError as exc:\n                counts[\"errors\"] += 1\n                print(\"ERROR writing %s: %s\" % (sidecar, exc))\n                continue\n            counts[\"sidecars_written\"] += 1\n            print(\"SIDECAR %s\" % sidecar.name)\n            existing = sidecar\n\n        # 2. Keep the embedded tag in step with whatever the sidecar says.\n        try:\n            # utf-8-sig: Navidrome needed its own fix for BOMs in lyrics\n            # files (v0.58.5), so they are present in the wild.\n            text = existing.read_text(encoding=\"utf-8-sig\").strip()\n        except (OSError, UnicodeDecodeError) as exc:\n            counts[\"errors\"] += 1\n            print(\"ERROR reading %s: %s\" % (existing, exc))\n            continue\n\n        if not text:\n            continue\n\n        reason = junk_reason(text, existing.suffix.lower() == \".lrc\", item.length)\n        if reason:\n            counts[\"rejected\"] += 1\n            print(\"REJECT %s: %s\" % (existing.name, reason))\n            continue\n\n        if DRY_RUN:\n            counts[\"tags_embedded\"] += 1\n            print(\"WOULD EMBED -\u003e %s\" % audio.name)\n            continue\n\n        try:\n            media = MediaFile(str(audio))\n        except (FileTypeError, UnreadableFileError, OSError) as exc:\n            counts[\"errors\"] += 1\n            print(\"ERROR unreadable %s: %s\" % (audio, exc))\n            continue\n\n        current = (media.lyrics or \"\").strip()\n        if current == text and not FORCE:\n            counts[\"already_current\"] += 1\n            continue\n\n        try:\n            media.lyrics = text\n            media.save()\n        except Exception as exc:\n            counts[\"errors\"] += 1\n            print(\"ERROR writing tag %s: %s\" % (audio, exc))\n            continue\n\n        counts[\"tags_embedded\"] += 1\n        print(\"EMBED %s -\u003e %s\" % (existing.name, audio.name))\n\n    print(\"done: \" + \" \".join(\"%s=%s\" % (k, v) for k, v in counts.items()))\n    if counts[\"errors\"]:\n        sys.exit(1)\n\n\nmain()\n",
+                  "description": "Projects beets' lyrics onto disk. See this file's own header for\nthe contract; the short version is that the .lrc wins over the\ndatabase, so manual corrections survive.",
+                  "title": "sync-lyrics.py",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sync-lyrics.py"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "scripts",
+          "type": "object"
+        },
+        "settings": {
+          "properties": {
+            "data": {
+              "properties": {
+                "config.yaml": {
+                  "default": "directory: /music\nlibrary: /config/library.db\n\n# ⚠️ EVERY ONE OF THESE FIVE IS LOAD-BEARING. beets is a library\n# MANAGER first and a lyrics fetcher second, and its defaults will\n# reorganise a music library:\n#   copy/move: no   - default is copy: yes, which would duplicate the\n#                     entire library into `directory`\n#   write: no       - default is yes, which rewrites tags on import\n#   autotag: no     - default matches against MusicBrainz and rewrites\n#                     metadata to whatever it decides the album is\n#   incremental     - skip directories already imported, so a scheduled\n#                     run only looks at what is new\nimport:\n  copy: no\n  move: no\n  write: no\n  autotag: no\n  quiet: yes\n  incremental: yes\n  # ⚠️ THE DEFAULT IS `skip`, AND IT SKIPS THE WHOLE DIRECTORY.\n  #\n  # A library with the same album reachable via two paths - a union\n  # filesystem over several disks, for example - makes beets announce\n  # \"This album is already in the library! Skipping.\" and import\n  # NEITHER copy's remaining tracks. Those tracks then silently never\n  # get lyrics, and nothing in the log looks like an error.\n  #\n  # `keep` tracks both copies, which is what a lyrics pass wants: every\n  # file that exists on disk should end up with a sidecar.\n  #\n  # 🚨 NEVER set this to `remove`. It DELETES the duplicate files.\n  duplicate_action: keep\n\nplugins: lyrics\n\nlyrics:\n  # auto: no - fetching happens in the explicit `beet lyrics` pass\n  # below, not as a side effect of import.\n  auto: no\n  sources: [lrclib]\n  # ⚠️ DEFAULT IS `no`, which fetches PLAIN lyrics only. Without this\n  # there is nothing timed to put in a .lrc and a scrolling-lyrics UI\n  # shows a static block of text instead.\n  synced: yes\n  # force: no - already-fetched tracks are skipped, which is what makes\n  # a scheduled run cheap and makes \"update where missing\" the default\n  # behaviour.\n  force: no\n",
+                  "title": "config.yaml",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "config.yaml"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "settings",
+          "type": "object"
+        }
+      },
+      "required": [
+        "settings",
+        "scripts"
+      ],
+      "title": "configMaps",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "description": "Environment variables for the primary container, in the usual\n`{name, value}` / `{name, valueFrom}` Kubernetes shape.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and `common.imageupdater` derive an ImageUpdater entry for each with\n`updateStrategy: digest` and a helm write-back target pointing at this exact\npath - so the resolved `\u003ctag\u003e\ntag and a bad image is revertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"              # the updater appends\n    # updateStrategy: digest    # default; overridable per entry\n    # alias: redis              # defaults to the key\n    # allowTags: \"regexp:^v7\\\\.\"\n    # ignoreTags: [\"latest\"]\n    # pullSecret: \"\"\n    # platforms: [\"linux/amd64\"]\n    # enabled: false            # keep the value, drop it from the CR\n```",
+      "required": [],
+      "title": "extraImages"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The beets image. See https://github.com/linuxserver/docker-beets/pkgs/container/beets.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/linuxserver/beets",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. `templates/ingress.yaml` renders an\nHTTPRoute, not an Ingress - there is no ingress controller in this cluster.",
+      "properties": {
+        "annotations": {
+          "required": [],
+          "title": "annotations",
+          "type": "object"
+        },
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "additionalProperties": true,
+            "required": [],
+            "type": "object"
+          },
+          "required": [],
+          "title": "hosts"
+        },
+        "service": {
+          "default": "main",
+          "description": "Which entry of `services` this route sends traffic to.",
+          "title": "service",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "annotations"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "description": "The scheduled job. Disabled by default - a consuming GitOps repo\nwires its own music library volume (`volumes`/`volumeMounts` below are\nempty here on purpose) and schedule through its own values override.\n\nSee `jobs` in the `common` library chart's values for the full shape.",
+      "properties": {
+        "sync-lyrics": {
+          "properties": {
+            "activeDeadlineSeconds": {
+              "default": 21600,
+              "description": "⚠️ Set because this job typically touches network storage. A hung\nmount blocks forever, and under Forbid one stuck run silently\nsuppresses every run after it. Size this for a steady-state library,\nnot just a cold first run - a growing library's run time grows too,\nand a deadline with no slack left turns an ordinary slow night into\na DeadlineExceeded failure instead of catching a genuinely hung\nmount. A failed run is not lost work: `incremental: yes` records\nwhat it already imported and `LYRICS_MAX_WRITES` bounds each pass,\nso the next scheduled run resumes.",
+              "title": "activeDeadlineSeconds",
+              "type": "integer"
+            },
+            "command": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "command",
+              "type": "array"
+            },
+            "concurrencyPolicy": {
+              "default": "Forbid",
+              "title": "concurrencyPolicy",
+              "type": "string"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "env": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "BEETSDIR",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "/config",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "HOME",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "/config",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "BEETS_LIBRARY",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "/config/library.db",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "BEETS_DIRECTORY",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "/music",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "LYRICS_DRY_RUN",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "false",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "LYRICS_MAX_WRITES",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "2000",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "LYRICS_FORCE",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "value": {
+                        "default": "false",
+                        "title": "value",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "env",
+              "type": "array"
+            },
+            "failedJobsHistoryLimit": {
+              "default": 3,
+              "title": "failedJobsHistoryLimit",
+              "type": "integer"
+            },
+            "image": {
+              "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}",
+              "title": "image",
+              "type": "string"
+            },
+            "kind": {
+              "default": "CronJob",
+              "title": "kind",
+              "type": "string"
+            },
+            "podSecurityContext": {
+              "required": [],
+              "title": "podSecurityContext",
+              "type": "object"
+            },
+            "resources": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "memory": {
+                      "default": "1Gi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memory"
+                  ],
+                  "title": "limits",
+                  "type": "object"
+                },
+                "requests": {
+                  "properties": {
+                    "cpu": {
+                      "default": "100m",
+                      "title": "cpu",
+                      "type": "string"
+                    },
+                    "memory": {
+                      "default": "256Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cpu",
+                    "memory"
+                  ],
+                  "title": "requests",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "title": "resources",
+              "type": "object"
+            },
+            "restartPolicy": {
+              "default": "OnFailure",
+              "title": "restartPolicy",
+              "type": "string"
+            },
+            "schedule": {
+              "default": "20 4 * * *",
+              "title": "schedule",
+              "type": "string"
+            },
+            "script": {
+              "default": "set -eu\n# beets writes state.pickle beside its config, so the config cannot live\n# on the read-only ConfigMap mount. Copying it every run also means git\n# stays the source of truth - an edit to values.yaml takes effect on the\n# next run with no manual step.\nmkdir -p /config\ncp /beets-settings/config.yaml /config/config.yaml\n\necho \"--- registering new tracks\"\nbeet import /music\n\necho \"--- fetching lyrics for tracks that have none\"\nbeet lyrics\n\necho \"--- writing sidecars and embedding tags\"\npython3 /scripts/sync-lyrics.py\n",
+              "title": "script",
+              "type": "string"
+            },
+            "successfulJobsHistoryLimit": {
+              "default": 3,
+              "title": "successfulJobsHistoryLimit",
+              "type": "integer"
+            },
+            "volumeMounts": {
+              "items": {
+                "required": []
+              },
+              "title": "volumeMounts",
+              "type": "array"
+            },
+            "volumes": {
+              "description": "The music library volume. Empty by default - a consuming GitOps\nrepo mounts its own share here, matching the `directory:` path set\nin configMaps.settings above (`/music`).",
+              "items": {
+                "required": []
+              },
+              "title": "volumes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "kind",
+            "schedule",
+            "concurrencyPolicy",
+            "successfulJobsHistoryLimit",
+            "failedJobsHistoryLimit",
+            "activeDeadlineSeconds",
+            "restartPolicy",
+            "image",
+            "command",
+            "script",
+            "env",
+            "volumes",
+            "volumeMounts",
+            "podSecurityContext",
+            "resources"
+          ],
+          "title": "sync-lyrics",
+          "type": "object"
+        }
+      },
+      "required": [
+        "sync-lyrics"
+      ],
+      "title": "jobs",
+      "type": "object"
+    },
+    "livenessProbe": {
+      "description": "Liveness probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "beets' own SQLite library. It holds the fetched lyrics, so losing it\nmeans asking LRCLIB for the whole library again - slow and\nrate-limited, but not data loss: the sidecars and tags on the music\nshare are the actual product, and a rebuilt database re-reads the\nembedded lyrics straight back out of the files. Disabled by default - a\nconsuming GitOps repo should promote this to real persistent storage\nthrough its own values override.\n\n⚠️ Prefer a dynamically-provisioned storage class (Longhorn or\nequivalent) over a static NFS PV pointing at a path that must already\nexist on the server: kubelet does not create that directory, so a\nfirst run against a brand-new export fails outright\n(`MountVolume.SetUp failed ... No such file or directory`).\n\nSee `persistence` in the `common` library chart's values for the full\nshape.",
+      "properties": {
+        "config": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/config",
+              "title": "mountPath",
+              "type": "string"
+            },
+            "size": {
+              "default": "2Gi",
+              "title": "size",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "size",
+            "mountPath"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Container-level podSecurityContext override.",
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "description": "Readiness probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "resources": {
+      "description": "Resource requests/limits for the primary container. Deliberately no\ndefault CPU limit is implied here - CFS throttling starves health handlers\nand shows up as mysterious probe failures rather than slowness; set `limits`\nper chart only when genuinely needed.",
+      "properties": {
+        "limits": {
+          "required": [],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "required": [],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "limits",
+        "requests"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "create": {
+          "default": false,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Multi-service configuration, keyed by service name.\n\n```yaml\nservices:\n  main:\n    type: ClusterIP\n    ports:\n      - name: http\n        port: 80\n        protocol: TCP\n```",
+      "required": [],
+      "title": "services"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "RollingUpdate",
+      "description": "Deployment strategy type.",
+      "enum": [
+        "RollingUpdate",
+        "Recreate"
+      ],
+      "required": [],
+      "title": "strategyType"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "description": "Volume mounts for the primary container.\n\n```yaml\nvolumeMounts:\n  - name: config\n    mountPath: /config\n  - name: data\n    mountPath: /data\n```",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: nas.example.lan\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
+      "required": [],
+      "title": "volumes"
+    }
+  },
+  "required": [
+    "image",
+    "persistence",
+    "serviceAccount",
+    "configMaps",
+    "jobs"
+  ],
+  "type": "object"
+}
