@@ -2,6 +2,8 @@
 
 ![Version: 0.1.1](https://img.shields.io/badge/Version-0.1.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v2.4.1](https://img.shields.io/badge/AppVersion-v2.4.1-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-garage)](https://artifacthub.io/packages/search?repo=t-v-charts-garage)
+
 Garage - S3-compatible distributed object storage, tailored for self-hosting.
 
 Vendored from upstream git rather than consumed as a dependency: upstream

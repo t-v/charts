@@ -2,6 +2,8 @@
 
 ![Version: 0.1.3](https://img.shields.io/badge/Version-0.1.3-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-audiobookshelf)](https://artifacthub.io/packages/search?repo=t-v-charts-audiobookshelf)
+
 Self-hosted audiobook, podcast and ebook server with progress sync across web and mobile apps
 
 **Homepage:** <https://github.com/advplyr/audiobookshelf>

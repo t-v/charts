@@ -2,6 +2,8 @@
 
 ![Version: 0.1.1](https://img.shields.io/badge/Version-0.1.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-bindery)](https://artifacthub.io/packages/search?repo=t-v-charts-bindery)
+
 Self-hosted ebook and audiobook collection manager - a Readarr alternative with no single point of failure on metadata
 
 **Homepage:** <https://github.com/vavallee/bindery>

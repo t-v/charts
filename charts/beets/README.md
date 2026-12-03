@@ -2,6 +2,8 @@
 
 ![Version: 0.2.1](https://img.shields.io/badge/Version-0.2.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-beets)](https://artifacthub.io/packages/search?repo=t-v-charts-beets)
+
 Scheduled lyrics fetcher for a music library - writes .lrc sidecars and embedded tags via beets/LRCLIB
 
 **Homepage:** <https://beets.io/>
