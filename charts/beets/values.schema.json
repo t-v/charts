@@ -356,145 +356,12 @@
             },
             "env": {
               "items": {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "BEETSDIR",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "/config",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "HOME",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "/config",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "BEETS_LIBRARY",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "/config/library.db",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "BEETS_DIRECTORY",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "/music",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "LYRICS_DRY_RUN",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "false",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "LYRICS_MAX_WRITES",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "2000",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "LYRICS_FORCE",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "value": {
-                        "default": "false",
-                        "title": "value",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "value"
-                    ],
-                    "type": "object"
-                  }
-                ],
-                "required": []
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
               },
-              "title": "env",
-              "type": "array"
+              "required": [],
+              "title": "env"
             },
             "failedJobsHistoryLimit": {
               "default": 3,
@@ -608,7 +475,6 @@
             "image",
             "command",
             "script",
-            "env",
             "volumes",
             "volumeMounts",
             "podSecurityContext",

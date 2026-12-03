@@ -566,37 +566,12 @@
           "properties": {
             "ports": {
               "items": {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "http",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 8787,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "TCP",
-                        "title": "protocol",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  }
-                ],
-                "required": []
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
               },
-              "title": "ports",
-              "type": "array"
+              "required": [],
+              "title": "ports"
             },
             "type": {
               "default": "ClusterIP",
@@ -605,8 +580,7 @@
             }
           },
           "required": [
-            "type",
-            "ports"
+            "type"
           ],
           "title": "main",
           "type": "object"
@@ -678,60 +652,22 @@
     },
     "volumeMounts": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "mountPath": {
-                "default": "/tmp",
-                "title": "mountPath",
-                "type": "string"
-              },
-              "name": {
-                "default": "tmp",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "mountPath"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "volumeMounts",
-      "type": "array"
+      "required": [],
+      "title": "volumeMounts"
     },
     "volumes": {
       "description": "Library and download volumes. Empty by default - a consuming GitOps\nrepo mounts its own shares here, matching whatever `BINDERY_LIBRARY_DIR`\n/ `BINDERY_AUDIOBOOK_DIR` / `BINDERY_DOWNLOAD_DIR` point at in `env`\nabove.\n\n`tmp` is included by default: readOnlyRootFilesystem leaves nowhere to\nwrite temporary files, and Go's os.TempDir() (/tmp) is used when\nextracting archived releases.",
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "emptyDir": {
-                "required": [],
-                "title": "emptyDir",
-                "type": "object"
-              },
-              "name": {
-                "default": "tmp",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "emptyDir"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "volumes",
-      "type": "array"
+      "required": [],
+      "title": "volumes"
     }
   },
   "required": [
@@ -745,8 +681,6 @@
     "readinessProbe",
     "podSecurityContext",
     "securityContext",
-    "volumes",
-    "volumeMounts",
     "persistence",
     "serviceAccount",
     "resources",

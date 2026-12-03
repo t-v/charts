@@ -303,6 +303,11 @@ jobs:
 
       echo "--- writing sidecars and embedding tags"
       python3 /scripts/sync-lyrics.py
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
     env:
       - name: BEETSDIR
         value: "/config"

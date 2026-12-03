@@ -478,161 +478,12 @@
           "properties": {
             "ports": {
               "items": {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "http",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 3000,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "TCP",
-                        "title": "protocol",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "dns-udp",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 53,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "UDP",
-                        "title": "protocol",
-                        "type": "string"
-                      },
-                      "targetPort": {
-                        "default": 53,
-                        "title": "targetPort",
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "targetPort",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "dns-tcp",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 53,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "TCP",
-                        "title": "protocol",
-                        "type": "string"
-                      },
-                      "targetPort": {
-                        "default": 53,
-                        "title": "targetPort",
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "targetPort",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "dns-tls",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 853,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "UDP",
-                        "title": "protocol",
-                        "type": "string"
-                      },
-                      "targetPort": {
-                        "default": 853,
-                        "title": "targetPort",
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "targetPort",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "properties": {
-                      "name": {
-                        "default": "dhcp",
-                        "title": "name",
-                        "type": "string"
-                      },
-                      "port": {
-                        "default": 784,
-                        "title": "port",
-                        "type": "integer"
-                      },
-                      "protocol": {
-                        "default": "UDP",
-                        "title": "protocol",
-                        "type": "string"
-                      },
-                      "targetPort": {
-                        "default": 784,
-                        "title": "targetPort",
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "name",
-                      "port",
-                      "targetPort",
-                      "protocol"
-                    ],
-                    "type": "object"
-                  }
-                ],
-                "required": []
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
               },
-              "title": "ports",
-              "type": "array"
+              "required": [],
+              "title": "ports"
             },
             "type": {
               "default": "ClusterIP",
@@ -641,8 +492,7 @@
             }
           },
           "required": [
-            "type",
-            "ports"
+            "type"
           ],
           "title": "main",
           "type": "object"

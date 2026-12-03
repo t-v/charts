@@ -32,6 +32,11 @@ terminationGracePeriodSeconds: 30
 services:
   main:
     type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
     ports:
       - name: http
         port: 8787
@@ -145,9 +150,19 @@ securityContext:
 # `tmp` is included by default: readOnlyRootFilesystem leaves nowhere to
 # write temporary files, and Go's os.TempDir() (/tmp) is used when
 # extracting archived releases.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 volumes:
   - name: tmp
     emptyDir: {}
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 volumeMounts:
   - name: tmp
     mountPath: "/tmp"

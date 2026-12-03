@@ -37,6 +37,11 @@ podSecurityContext:
 services:
   main:
     type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
     ports:
       - name: http
         port: 80
