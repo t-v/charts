@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for playerr.
+# This is a YAML-formatted file.
+#
+# Playerr is a self-hosted game library manager and PVR, inspired by Radarr
+# and Sonarr. See https://github.com/Maikboarder/Playerr.
+
+# -- The playerr image. See https://hub.docker.com/r/maikboarder/playerr/tags.
+image:
+  repository: mirror.gcr.io/maikboarder/playerr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Only one instance may own the /config volume.
+strategyType: Recreate
+replicaCount: 1
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 2727
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: Playerr has no authentication of its own - a consuming GitOps
+# repo exposing this publicly should gate the route behind its own auth
+# proxy.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own game library and downloads shares here through its own
+# values override.
+volumes: []
+volumeMounts: []
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values override.
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Deliberately NO cpu limit - CFS throttling starves health handlers and
+# shows up as mysterious probe failures and restarts, not as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 224Mi
+  limits:
+    memory: 576Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}

@@ -1,0 +1,28 @@
+suite: playerr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "0.4.8"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/maikboarder/playerr:0.4.8
+
+  - it: exposes port 2727 from services.main
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 2727
+            protocol: TCP
