@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for autobrr.
+# This is a YAML-formatted file.
+
+# -- The autobrr image. See https://github.com/autobrr/autobrr/pkgs/container/autobrr.
+image:
+  repository: ghcr.io/autobrr/autobrr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+# -- Service configuration.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 7474
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /api/healthz/liveness
+    port: http
+readinessProbe:
+  httpGet:
+    path: /api/healthz/readiness
+    port: http
+
+# -- Block startup until the database answers, so a cold-boot race with a
+# database that is still starting does not burn several restarts under
+# Kubernetes' exponential backoff before the app comes up on its own.
+# Empty by default - a consumer running autobrr against an external
+# database (a CNPG Cluster in its own manifests, for example) sets this to
+# that database's read-WRITE host/port. See `common`'s own
+# `dependencyWaits` documentation for the full shape, including the
+# `postgres.enabled`/`redis.enabled` shorthand this chart does not use by
+# default.
+dependencies: []
+
+env:
+  - name: AUTOBRR__HOST
+    valueFrom:
+      fieldRef:
+        fieldPath: status.podIP
+  - name: AUTOBRR__PORT
+    value: "7474"
+  - name: AUTOBRR__CHECK_FOR_UPDATES
+    value: "false"
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 96Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
