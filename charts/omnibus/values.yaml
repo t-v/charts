@@ -273,6 +273,11 @@ startupProbe:
 # over a network filesystem makes every page turn a network round trip.
 # sizeLimit caps it so a runaway cache evicts this pod rather than filling
 # the node's disk.
+#
+# @schema
+# items:
+#   required: []
+# @schema
 volumes:
   - name: cache
     emptyDir:

@@ -89,4 +89,4 @@ Kubernetes: `>=1.23.0-0`
 | tolerations | list | `[]` |  |
 | volumeMounts[0].mountPath | string | `"/config/cache"` |  |
 | volumeMounts[0].name | string | `"cache"` |  |
-| volumes | list | `[{"emptyDir":{"sizeLimit":"10Gi"},"name":"cache"}]` | Image conversion / thumbnail cache.  emptyDir, deliberately not on the config volume. It is regenerable by definition and written constantly while reading, so pushing that traffic over a network filesystem makes every page turn a network round trip. sizeLimit caps it so a runaway cache evicts this pod rather than filling the node's disk. |
+| volumes | list | `[{"emptyDir":{"sizeLimit":"10Gi"},"name":"cache"}]` | Image conversion / thumbnail cache.  emptyDir, deliberately not on the config volume. It is regenerable by definition and written constantly while reading, so pushing that traffic over a network filesystem makes every page turn a network round trip. sizeLimit caps it so a runaway cache evicts this pod rather than filling the node's disk.  @schema items:   required: [] @schema |

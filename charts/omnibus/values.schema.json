@@ -740,42 +740,12 @@
       "type": "array"
     },
     "volumes": {
-      "description": "Image conversion / thumbnail cache.\n\nemptyDir, deliberately not on the config volume. It is regenerable by\ndefinition and written constantly while reading, so pushing that traffic\nover a network filesystem makes every page turn a network round trip.\nsizeLimit caps it so a runaway cache evicts this pod rather than filling\nthe node's disk.",
+      "description": "Image conversion / thumbnail cache.\n\nemptyDir, deliberately not on the config volume. It is regenerable by\ndefinition and written constantly while reading, so pushing that traffic\nover a network filesystem makes every page turn a network round trip.\nsizeLimit caps it so a runaway cache evicts this pod rather than filling\nthe node's disk.\n",
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "emptyDir": {
-                "properties": {
-                  "sizeLimit": {
-                    "default": "10Gi",
-                    "title": "sizeLimit",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "sizeLimit"
-                ],
-                "title": "emptyDir",
-                "type": "object"
-              },
-              "name": {
-                "default": "cache",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "emptyDir"
-            ],
-            "type": "object"
-          }
-        ],
         "required": []
       },
-      "title": "volumes",
-      "type": "array"
+      "required": [],
+      "title": "volumes"
     }
   },
   "required": [
@@ -790,7 +760,6 @@
     "livenessProbe",
     "readinessProbe",
     "startupProbe",
-    "volumes",
     "volumeMounts",
     "persistence",
     "serviceAccount",
