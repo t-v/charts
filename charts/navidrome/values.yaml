@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for navidrome.
+# This is a YAML-formatted file.
+
+# -- The Navidrome image. See https://github.com/navidrome/navidrome/pkgs/container/navidrome.
+image:
+  repository: ghcr.io/navidrome/navidrome
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: navidrome
+        port: 4533
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: disable the gateway's response timeout on this route
+# (`timeouts.request: 0s` per path) if streaming through it. Navidrome's
+# own web player and any Subsonic client can hold a request open past a
+# typical 15s gateway timeout.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: ND_LOGLEVEL
+    value: "info"
+  - name: ND_MUSICFOLDER
+    value: "/music"
+  - name: ND_DATAFOLDER
+    value: "/config"
+  - name: ND_CACHEFOLDER
+    value: "/cache"
+  - name: ND_ENABLEINSIGHTSCOLLECTOR
+    value: "false"
+  # -- Navidrome has NO OIDC - SSO here means trusted-header auth behind a
+  # forward-auth proxy (e.g. Authelia's ExtAuthz), with the proxy doing the
+  # actual authenticating. Disabled by default: a consuming GitOps repo
+  # enabling this MUST also set ND_EXTAUTH_TRUSTEDSOURCES (a CIDR, not a
+  # bare IP - validateIPAgainstList silently ignores anything that fails
+  # net.ParseCIDR) and ND_EXTAUTH_LOGOUTURL (an absolute URL - Navidrome
+  # REFUSES TO START on a relative path).
+  #
+  # WARNING: THIS IS THE ENABLE SWITCH, NOT JUST A FILTER. Empty is the
+  # default and means external auth is entirely OFF - so leaving the
+  # header name set while ND_EXTAUTH_TRUSTEDSOURCES is empty does not
+  # loosen anything, it silently disables SSO. Fail-closed.
+  - name: ND_EXTAUTH_USERHEADER
+    value: ""
+  - name: ND_EXTAUTH_TRUSTEDSOURCES
+    value: ""
+  - name: ND_EXTAUTH_LOGOUTURL
+    value: ""
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own media share here through its own values override.
+volumes: []
+
+# -- Mount points matching `volumes` above.
+volumeMounts: []
+
+# -- Config and database storage. Disabled by default - a consuming
+# GitOps repo should promote this to real persistent storage through its
+# own values override. SQLite WAL mode needs a volume with coherent
+# POSIX locking - avoid NFS if possible, which can stall writes and
+# playback requests under load.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 320Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80

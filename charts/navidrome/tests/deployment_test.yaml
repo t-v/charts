@@ -1,0 +1,33 @@
+suite: navidrome deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "0.63.2"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/navidrome/navidrome:0.63.2
+
+  - it: exposes the navidrome port from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 4533
+
+  - it: ships external auth disabled by default (empty trusted sources is the fail-closed state)
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ND_EXTAUTH_TRUSTEDSOURCES
+            value: ""
