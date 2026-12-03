@@ -1,0 +1,89 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for questarr.
+# This is a YAML-formatted file.
+#
+# Questarr is an *Arr-inspired game manager/requester. See
+# https://questarr.app/.
+
+# -- The questarr image. See https://github.com/Doezer/Questarr/pkgs/container/questarr.
+image:
+  repository: ghcr.io/doezer/questarr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Only one instance may own the SQLite database.
+strategyType: Recreate
+replicaCount: 1
+
+env:
+  - name: SQLITE_DB_PATH
+    value: "/app/data/sqlite.db"
+  - name: TZ
+    value: "UTC"
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 5000
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own game library and downloads shares here through its own
+# values override.
+volumes: []
+volumeMounts: []
+
+# -- Config storage (SQLite database and app settings). Disabled by
+# default - a consuming GitOps repo should promote this to real
+# persistent storage through its own values override.
+persistence:
+  config:
+    enabled: false
+    mountPath: "/app/data"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Deliberately NO cpu limit - CFS throttling starves health handlers
+# and shows up as mysterious probe failures and restarts, not as
+# slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 256Mi
+  limits:
+    memory: 640Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}
