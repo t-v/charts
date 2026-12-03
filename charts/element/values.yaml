@@ -1,0 +1,264 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for element.
+# This is a YAML-formatted file.
+#
+# Element Web - a Matrix client, served as a static single-page bundle by
+# nginx. It holds no state of its own: every account, room and message
+# lives on the Matrix homeserver it is configured to talk to, and login
+# goes wherever that homeserver's own auth is wired to (native password,
+# OIDC, SSO). Deleting and recreating this deployment loses nothing.
+
+# -- The Element Web image. See https://github.com/element-hq/element-web/pkgs/container/element-web.
+#
+# ---------------------------------------------------------------------------
+# ⚠️ ELEMENT_WEB_PORT=8080 IS MANDATORY. THE IMAGE'S OWN DEFAULT IS BROKEN.
+# ---------------------------------------------------------------------------
+#
+# The image sets ELEMENT_WEB_PORT=80 in its Dockerfile and runs as uid 101
+# (`nginx`), non-root. Those two facts contradict each other: starting the
+# image unmodified crashloops immediately with
+#
+#   bind() to 0.0.0.0:80 failed (13: Permission denied)
+#
+# 8080 is also what the image's own ExposedPorts declares, so this is the
+# value upstream actually tests - the env default is the outlier. Verified
+# by running the image, not inferred from the Dockerfile. This env entry
+# is part of this chart's defaults for exactly that reason - removing it
+# does not degrade anything gracefully; the pod never becomes ready.
+image:
+  repository: ghcr.io/element-hq/element-web
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: ELEMENT_WEB_PORT
+    value: "8080"
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8080
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a
+# consuming GitOps repo supplies a real hostname through its own values
+# override.
+#
+# A consumer should generally NOT put an ExtAuthz/SSO policy in front of
+# this route. Element is a static bundle; there is nothing behind the
+# route to protect - all authentication happens when the bundle talks to
+# the homeserver configured in `configMaps.config` below. Gating the page
+# itself adds a redundant second login for no real gain, and breaks
+# consistency with Element Desktop/mobile, which talk to the homeserver
+# directly and would then follow different access rules than the web
+# client.
+ingress:
+  enabled: false
+  hosts: []
+
+# ---------------------------------------------------------------------------
+# config.json
+# ---------------------------------------------------------------------------
+#
+# ⚠️ HOW THIS FILE ACTUALLY REACHES NGINX - it is not the obvious path.
+#
+# nginx's root is /usr/share/nginx/html, which is a SYMLINK to /app. But the
+# `location /config` block does NOT serve from there: the image's
+# /docker-entrypoint.d/18-load-element-modules.sh runs
+#
+#     cp /app/config*.json /tmp/element-web-config/
+#
+# at startup and nginx serves /config* out of /tmp/element-web-config.
+#
+# The consequence is that mounting a ConfigMap at /app/config.json (subPath, so
+# the rest of /app survives) IS picked up - the entrypoint copies it before
+# nginx starts. Verified by mounting a marked file and curling /config.json
+# back, rather than assumed from the nginx config.
+#
+# ⚠️ subPath is not optional. Mounting the ConfigMap as a directory over /app
+# would replace the entire application bundle with one file.
+#
+# ⚠️ EVERY FIELD HERE IS A DEFAULT, not this chart's opinion of what a
+# deployment should look like - replace the whole config.json through a
+# consuming GitOps repo's own values override to point at a real
+# homeserver. The notes below explain WHY each field is shaped this way,
+# because the reasoning does not change between deployments even though
+# the values (hostnames, branding) do.
+configMaps:
+  config:
+    data:
+      config.json: |
+        {
+          "default_server_config": {
+            "m.homeserver": {
+              "base_url": "https://matrix.example.com",
+              "server_name": "matrix.example.com"
+            }
+          },
+          "disable_custom_urls": true,
+          "disable_guests": true,
+          "disable_3pid_login": true,
+          "integrations_ui_url": "",
+          "integrations_rest_url": "",
+          "integrations_widgets_urls": [],
+          "brand": "Element",
+          "default_theme": "dark",
+          "show_labs_settings": false,
+          "room_directory": {
+            "servers": ["matrix.example.com"]
+          },
+          "element_call": {
+            "use_exclusively": true
+          },
+          "setting_defaults": {
+            "breadcrumbs": true
+          }
+        }
+# Notes on the config above, which cannot carry comments because it is JSON:
+#
+#   disable_custom_urls: true
+#     Removes the "change homeserver" option from the login screen. Without it
+#     a user can point this client at matrix.org and sign in there, which looks
+#     like the intended server is leaking accounts when it is simply a
+#     different server rendered in this deployment's branding.
+#
+#   disable_3pid_login / no m.identity_server
+#     Appropriate when there is deliberately NO identity server. The public
+#     one (vector.im) exists to map phone numbers and email addresses to
+#     Matrix IDs across the open network, and publishing a non-federated,
+#     private homeserver's users to it would be the one thing that leaks its
+#     membership. Without an identity server, "sign in with email" cannot
+#     work, so the option is hidden rather than left to fail. Remove both if
+#     a real identity server is configured.
+#
+#   integrations_ui_url / integrations_rest_url / integrations_widgets_urls
+#     ⚠️ EMPTY STRINGS ARE THE "OFF" SWITCH, AND OMITTING THE KEYS IS NOT.
+#     element-web COMPILES IN https://scalar.vector.im/ and .../api as its
+#     SdkConfig defaults (verified by grepping the running image's bundle), so
+#     a config.json that simply does not mention integrations ships Element's
+#     HOSTED integration manager - the Settings page then reads "Use an
+#     integration manager (scalar.vector.im)".
+#
+#     IntegrationManagers.ts registers the config-provided manager under
+#     `if (apiUrl && uiUrl)`, so "" is falsy and no manager is registered.
+#
+#     This is the SAME leak the missing identity server above is there to
+#     prevent, through a different door. The handshake is: Element mints an
+#     OpenID token, POSTs it to scalar.vector.im/api/register, and Scalar
+#     resolves it by calling BACK into the homeserver at
+#     /_matrix/federation/v1/openid/userinfo - which can be publicly reachable
+#     (it is needed for Element Call) and would answer with that token's
+#     validity from the public internet. So the registration would succeed
+#     unless this is explicitly disabled.
+#
+#     What would be sent: the MXID, the server_name, and - per
+#     getScalarInterfaceUrlForRoom - `room_id` AND `room_name` of every room
+#     the dialog is opened in, plus any bot credentials typed into it.
+#
+#   room_directory.servers
+#     Only the homeserver's own by default. If federation is off, any other
+#     entry would just produce a directory that never loads.
+#
+#   element_call.use_exclusively: true
+#     ⚠️ THIS IS WHAT MAKES ONE-TO-ONE CALLS WORK AT ALL, if the homeserver
+#     has MatrixRTC/Element Call configured. It is not a preference.
+#
+#     Element Web picks the call backend in useRoomCall.ts:
+#
+#         useElementCallExclusively = !enableLegacyCallsVoip || sdkConfigEcOnly
+#         ...
+#         if (useElementCallExclusively && !hasJitsiWidget)
+#             return [PlatformCallType.ElementCall];
+#         ...
+#         if (memberCount <= 2) options.push(PlatformCallType.LegacyCall);
+#
+#     `enableLegacyCallsVoip` defaults on, and Element's own SdkConfig default
+#     is `element_call: { brand: "Element Call" }` with NO use_exclusively - so
+#     without this setting, both halves of that OR are false and every DM
+#     falls through to `memberCount <= 2` and picks LegacyCall: peer-to-peer
+#     WebRTC, which needs a TURN server to cross NAT. Without a TURN server
+#     configured, those calls can only ever fail, while group rooms are
+#     unaffected because they take the Jitsi branch instead if one is present.
+#
+#     ⚠️ This does NOT force Element Call in rooms that still hold a Jitsi
+#     widget - `!hasJitsiWidget` guards the early return.
+#
+#     Element Call itself is SELF-HOSTED by default: it ships inside the
+#     element-web image at /app/widgets/element-call and is loaded from
+#     `new URL("./widgets/element-call/index.html#", window.location.href)`
+#     (src/models/Call.ts). Nothing is fetched from call.element.io for this
+#     feature to work.
+volumes:
+  - name: config
+    configMap:
+      name: element-config
+volumeMounts:
+  - name: config
+    mountPath: /app/config.json
+    subPath: config.json
+    readOnly: true
+
+# -- Matches the image: it runs as uid/gid 101 (`nginx`) and its writable
+# paths (/var/cache/nginx, /tmp) are already owned by that user. Set
+# explicitly so a future base-image change that starts as root is caught
+# here rather than silently running the web server with more privilege
+# than it needs.
+securityContext:
+  runAsUser: 101
+  runAsGroup: 101
+  allowPrivilegeEscalation: false
+podSecurityContext: {}
+podAnnotations:
+  checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
+
+# -- /version is the cheapest 200 the image serves - a handful of bytes,
+# no-cache, and no dependency on the configured homeserver being up.
+# Probing "/" would work too but pulls the whole index.html through on
+# every check, and probing /config.json would make the pod's health
+# depend on this ConfigMap parsing, which the readiness of a static file
+# server should not.
+livenessProbe:
+  httpGet:
+    path: /version
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 30
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /version
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Deliberately NO cpu limit - CFS throttling starves health handlers
+# and shows up as mysterious probe failures rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
