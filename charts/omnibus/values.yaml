@@ -1,0 +1,304 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for omnibus.
+# This is a YAML-formatted file.
+#
+# Omnibus does discovery/request, download automation, library management,
+# metadata (ComicVine or Metron), a web reader and OPDS for comics and manga.
+# Its main distinguishing feature among self-hosted comic acquisition tools is
+# native OIDC - see https://github.com/hankscafe/omnibus.
+
+# -- The omnibus image. See https://github.com/hankscafe/omnibus/pkgs/container/omnibus.
+#
+# NOTE: tags carry a `v` prefix - `1.4.5` is a 404, `v1.4.5` resolves.
+image:
+  repository: ghcr.io/hankscafe/omnibus
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # -- The Rust engine sidecar, see extraContainers below.
+  #
+  # WARNING: MUST MATCH `image.tag` ABOVE. The two are released together and
+  # talk to the same database schema - this is not a tag that moves on its
+  # own. Upgrading omnibus means moving both in one commit.
+  engine:
+    repository: ghcr.io/hankscafe/omnibus-engine
+    tag: ""
+  # -- The Redis the operator starts for `redis:` below.
+  redis:
+    repository: quay.io/opstree/redis
+    tag: "v7.0.15"
+  # -- busybox for the wait-for-postgres / wait-for-redis initContainers that
+  # common.deployment injects because postgres and redis are enabled below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# -- A rolling update would briefly run two pods against one database and one
+# /config directory.
+strategyType: Recreate
+
+# -- CloudNativePG Cluster configuration. Disabled by default - see
+# `common`'s own `_postgres.tpl` for the full shape.
+#
+# Upstream's default is `DATABASE_URL: file:/config/omnibus.db`, a Prisma/
+# SQLite database - fine on local disk, but SQLite in WAL mode needs POSIX
+# locking that a network filesystem does not provide coherently. Upstream
+# ships docker-compose.postgres.yml, so Postgres is a supported
+# configuration, not a workaround.
+postgres:
+  enabled: false
+  # -- Prisma reads one connection URL. envUrlName points it at CNPG's own
+  # `uri` key via secretKeyRef, so the password never appears in the pod
+  # spec. See the `DATABASE_URL` entry in `env` below, which reads this same
+  # secret explicitly rather than through envUrlName/common.postgresEnv -
+  # the engine container needs the identical variable, and values.yaml is
+  # parsed as YAML before any templating, so a bare `{{ include }}` line
+  # inside a list is a parse error.
+  envUrlName: DATABASE_URL
+
+# -- uid 1000 - the image's own `node` user.
+#
+# The web container rewrites its Prisma datasource at startup:
+#   Error: EACCES: permission denied, open '/app/prisma/schema.prisma'
+# /app/prisma is owned by node:node (1000:1000) inside the image, so running
+# as a different uid (e.g. the 99:100 some other self-hosted apps default
+# to) makes that write fail and the container exits before it ever reaches
+# the database.
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# -- Job queue. Omnibus requires Redis - scans, conversions and metadata
+# lookups are queued, not run inline. Disabled by default; a consuming
+# GitOps repo must also set OMNIBUS_REDIS_URL in `env` below when enabling
+# this, since common.redisEnv would emit REDIS_URL and Omnibus reads
+# OMNIBUS_REDIS_URL instead.
+redis:
+  enabled: false
+  persistence: true
+  size: 1Gi
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 3000
+        protocol: TCP
+      # -- The engine's port 8000 is deliberately ABSENT from this Service.
+      #
+      # Upstream is explicit: "Publishing 8000 would expose the DB-/
+      # filesystem-mutating engine API to your LAN." The engine has no
+      # authentication - it trusts anything that can reach it. The web
+      # container talks to it over localhost inside the pod, which is not
+      # routable from outside, so there is nothing to publish. Do not add an
+      # 8000 port here "for debugging" - use kubectl port-forward.
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # -- DATABASE_URL is MANDATORY and has no default - both containers refuse
+  # to boot without it:
+  #   [prepare-datasource] DATABASE_URL is not set. Refusing to start.
+  #
+  # Points at a generic placeholder here; a consuming GitOps repo wires this
+  # at its own CNPG Cluster's generated Secret (`<release>-db-app`, key
+  # `uri`) once `postgres.enabled` is true.
+  - name: DATABASE_URL
+    value: "file:/config/omnibus.db"
+  # -- REQUIRED once redis.enabled is true above. Enabling `redis:` creates
+  # the instance and the startup wait, but emits nothing into the pod on its
+  # own - Omnibus falls back to its built-in default of 127.0.0.1:6379,
+  # nothing, because Redis runs in its own pod. The result is
+  # `[AggregateError: ] { code: 'ECONNREFUSED' }` looping forever, and
+  # because the failing API calls then return HTML error pages instead of
+  # JSON, the UI shows:
+  #   JSON.parse: unexpected character at line 1 column 1 of the JSON data
+  # Neither message mentions Redis.
+  #
+  # WARNING: The variable is OMNIBUS_REDIS_URL, not REDIS_URL. Grepping the
+  # bundle for `REDIS_[A-Z_]+` matches the suffix of the real name and looks
+  # like confirmation - anchor the pattern or read upstream's compose file.
+  # Left commented since the default above has redis.enabled: false.
+  # - name: OMNIBUS_REDIS_URL
+  #   value: "redis://<release>-redis.<namespace>.svc.cluster.local:6379/0"
+  # -- The Rust engine. In Kubernetes both containers share one network
+  # namespace, so loopback is correct here where upstream's compose uses the
+  # service name `omnibus-engine`. This is also why port 8000 is not in the
+  # Service above: nothing outside the pod needs to reach it.
+  - name: OMNIBUS_ENGINE_URL
+    value: "http://127.0.0.1:8000"
+  # -- Upstream pre-stages these inside /config. Set explicitly so both
+  # containers agree on the paths - the engine writes files the web app then
+  # reads.
+  - name: OMNIBUS_CACHE_DIR
+    value: /config/cache
+  - name: OMNIBUS_LOGS_DIR
+    value: /config/logs
+  - name: OMNIBUS_BACKUPS_DIR
+    value: /config/backups
+  # -- NextAuth's canonical URL. Must match the public URL EXACTLY and carry
+  # no trailing slash - a mismatch breaks the auth callback rather than
+  # erroring at startup, so it fails at login time with nothing useful in
+  # the logs. A consuming GitOps repo overrides this to its real hostname.
+  - name: NEXTAUTH_URL
+    value: "http://localhost:3000"
+  # -- Master key for everything Omnibus encrypts at rest (stored API keys,
+  # download client passwords). A consuming GitOps repo supplies a real
+  # secret here - the engine container below MUST receive the identical
+  # value: it decrypts the same database rows, and a mismatch surfaces as
+  # unexplained decryption failures rather than an obvious auth error.
+  - name: NEXTAUTH_SECRET
+    value: "changeme"
+  # -- Group-writable files. *arr convention.
+  - name: UMASK
+    value: "002"
+
+# -- The Rust engine. MANDATORY since upstream v1.2.0 - without it "every
+# scan/conversion/metadata/search job fails with `fetch failed`", which
+# reads like a network problem rather than a missing container.
+#
+# It must see the SAME volumes at the SAME paths as the web container,
+# because the two exchange filesystem paths rather than file contents. A
+# consuming GitOps repo adding real library/downloads volumes above must add
+# matching mounts here too.
+extraContainers:
+  - name: engine
+    # Declared in extraImages.engine above so the image updater digest-pins
+    # it.
+    image: '{{ include "common.imageRef" (dict "ctx" $ "key" "engine") }}'
+    imagePullPolicy: IfNotPresent
+    env:
+      - name: TZ
+        value: "UTC"
+      # -- The engine talks to the database directly and refuses to boot
+      # without this, exactly like the web container:
+      #   ERROR omnibus_engine] DATABASE_URL is not set ... Refusing to start.
+      - name: DATABASE_URL
+        value: "file:/config/omnibus.db"
+      # -- Bind address. Upstream's default, stated explicitly so it is
+      # obvious the engine listens on all interfaces inside the pod rather
+      # than only loopback.
+      - name: OMNIBUS_ENGINE_BIND
+        value: "0.0.0.0:8000"
+      # -- The engine calls back into the web app to fire job-completion
+      # notifications.
+      #
+      # WARNING: NOT loopback, unlike OMNIBUS_ENGINE_URL above. The engine
+      # binds 0.0.0.0:8000 so 127.0.0.1 reaches it, but Next.js binds the
+      # POD IP only - 127.0.0.1:3000 is refused from inside the very
+      # container serving it. The pod IP comes from the downward API rather
+      # than the Service name, so the callback stays inside the pod instead
+      # of going out through kube-proxy and back.
+      - name: MY_POD_IP
+        valueFrom:
+          fieldRef:
+            fieldPath: status.podIP
+      - name: OMNIBUS_NODE_URL
+        value: "http://$(MY_POD_IP):3000"
+      # -- MUST match the web container exactly: the engine writes cache
+      # entries and backups that the web app then serves.
+      - name: OMNIBUS_CACHE_DIR
+        value: /config/cache
+      - name: OMNIBUS_BACKUPS_DIR
+        value: /config/backups
+      - name: NEXTAUTH_SECRET
+        value: "changeme"
+      - name: UMASK
+        value: "002"
+    volumeMounts:
+      - name: cache
+        mountPath: /config/cache
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        memory: 2Gi
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+# -- Next.js build + database migrations on first start.
+startupProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+
+# -- Image conversion / thumbnail cache.
+#
+# emptyDir, deliberately not on the config volume. It is regenerable by
+# definition and written constantly while reading, so pushing that traffic
+# over a network filesystem makes every page turn a network round trip.
+# sizeLimit caps it so a runaway cache evicts this pod rather than filling
+# the node's disk.
+volumes:
+  - name: cache
+    emptyDir:
+      sizeLimit: 10Gi
+volumeMounts:
+  - name: cache
+    mountPath: "/config/cache"
+
+# -- Config storage, including the SQLite database when postgres.enabled is
+# false. Disabled by default - a consuming GitOps repo should promote this
+# to real persistent storage through its own values override.
+persistence:
+  enabled: false
+
+serviceAccount:
+  create: true
+  automount: true
+
+resources:
+  requests:
+    cpu: 75m
+    memory: 384Mi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+securityContext: {}

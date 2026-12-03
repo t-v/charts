@@ -1,0 +1,1105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "The Rust engine. MANDATORY since upstream v1.2.0 - without it \"every\nscan/conversion/metadata/search job fails with `fetch failed`\", which\nreads like a network problem rather than a missing container.\n\nIt must see the SAME volumes at the SAME paths as the web container,\nbecause the two exchange filesystem paths rather than file contents. A\nconsuming GitOps repo adding real library/downloads volumes above must add\nmatching mounts here too.",
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "env": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "TZ",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "UTC",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "DATABASE_URL",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "file:/config/omnibus.db",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "OMNIBUS_ENGINE_BIND",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "0.0.0.0:8000",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "MY_POD_IP",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "valueFrom": {
+                          "properties": {
+                            "fieldRef": {
+                              "properties": {
+                                "fieldPath": {
+                                  "default": "status.podIP",
+                                  "title": "fieldPath",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "fieldPath"
+                              ],
+                              "title": "fieldRef",
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "fieldRef"
+                          ],
+                          "title": "valueFrom",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "valueFrom"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "OMNIBUS_NODE_URL",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "http://$(MY_POD_IP):3000",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "OMNIBUS_CACHE_DIR",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "/config/cache",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "OMNIBUS_BACKUPS_DIR",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "/config/backups",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "NEXTAUTH_SECRET",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "changeme",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "name": {
+                          "default": "UMASK",
+                          "title": "name",
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "002",
+                          "title": "value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "required": []
+                },
+                "title": "env",
+                "type": "array"
+              },
+              "image": {
+                "default": "{{ include \"common.imageRef\" (dict \"ctx\" $ \"key\" \"engine\") }}",
+                "description": "Declared in extraImages.engine above so the image updater digest-pins\nit.",
+                "title": "image",
+                "type": "string"
+              },
+              "imagePullPolicy": {
+                "default": "IfNotPresent",
+                "title": "imagePullPolicy",
+                "type": "string"
+              },
+              "name": {
+                "default": "engine",
+                "title": "name",
+                "type": "string"
+              },
+              "resources": {
+                "properties": {
+                  "limits": {
+                    "properties": {
+                      "memory": {
+                        "default": "2Gi",
+                        "title": "memory",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "memory"
+                    ],
+                    "title": "limits",
+                    "type": "object"
+                  },
+                  "requests": {
+                    "properties": {
+                      "cpu": {
+                        "default": "50m",
+                        "title": "cpu",
+                        "type": "string"
+                      },
+                      "memory": {
+                        "default": "256Mi",
+                        "title": "memory",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "cpu",
+                      "memory"
+                    ],
+                    "title": "requests",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "requests",
+                  "limits"
+                ],
+                "title": "resources",
+                "type": "object"
+              },
+              "volumeMounts": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "mountPath": {
+                          "default": "/config/cache",
+                          "title": "mountPath",
+                          "type": "string"
+                        },
+                        "name": {
+                          "default": "cache",
+                          "title": "name",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "mountPath"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "required": []
+                },
+                "title": "volumeMounts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "image",
+              "imagePullPolicy",
+              "env",
+              "volumeMounts",
+              "resources"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "extraContainers",
+      "type": "array"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres / wait-for-redis initContainers that\ncommon.deployment injects because postgres and redis are enabled below.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        },
+        "engine": {
+          "description": "The Rust engine sidecar, see extraContainers below.\n\nWARNING: MUST MATCH `image.tag` ABOVE. The two are released together and\ntalk to the same database schema - this is not a tag that moves on its\nown. Upgrading omnibus means moving both in one commit.",
+          "properties": {
+            "repository": {
+              "default": "ghcr.io/hankscafe/omnibus-engine",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "engine",
+          "type": "object"
+        },
+        "redis": {
+          "description": "The Redis the operator starts for `redis:` below.",
+          "properties": {
+            "repository": {
+              "default": "quay.io/opstree/redis",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "v7.0.15",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "redis",
+          "type": "object"
+        }
+      },
+      "required": [
+        "engine",
+        "redis",
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The omnibus image. See https://github.com/hankscafe/omnibus/pkgs/container/omnibus.\n\nNOTE: tags carry a `v` prefix - `1.4.5` is a 404, `v1.4.5` resolves.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/hankscafe/omnibus",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 5,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 30,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Config storage, including the SQLite database when postgres.enabled is\nfalse. Disabled by default - a consuming GitOps repo should promote this\nto real persistent storage through its own values override.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "uid 1000 - the image's own `node` user.\n\nThe web container rewrites its Prisma datasource at startup:\n  Error: EACCES: permission denied, open '/app/prisma/schema.prisma'\n/app/prisma is owned by node:node (1000:1000) inside the image, so running\nas a different uid (e.g. the 99:100 some other self-hosted apps default\nto) makes that write fail and the container exits before it ever reaches\nthe database.",
+      "properties": {
+        "fsGroup": {
+          "default": 1000,
+          "title": "fsGroup",
+          "type": "integer"
+        },
+        "runAsGroup": {
+          "default": 1000,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsUser": {
+          "default": 1000,
+          "title": "runAsUser",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runAsUser",
+        "runAsGroup",
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "CloudNativePG Cluster configuration. Disabled by default - see\n`common`'s own `_postgres.tpl` for the full shape.\n\nUpstream's default is `DATABASE_URL: file:/config/omnibus.db`, a Prisma/\nSQLite database - fine on local disk, but SQLite in WAL mode needs POSIX\nlocking that a network filesystem does not provide coherently. Upstream\nships docker-compose.postgres.yml, so Postgres is a supported\nconfiguration, not a workaround.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "envUrlName": {
+          "default": "DATABASE_URL",
+          "description": "Prisma reads one connection URL. envUrlName points it at CNPG's own\n`uri` key via secretKeyRef, so the password never appears in the pod\nspec. See the `DATABASE_URL` entry in `env` below, which reads this same\nsecret explicitly rather than through envUrlName/common.postgresEnv -\nthe engine container needs the identical variable, and values.yaml is\nparsed as YAML before any templating, so a bare `{{ include }}` line\ninside a list is a parse error.",
+          "title": "envUrlName",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "envUrlName"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "redis": {
+      "description": "Job queue. Omnibus requires Redis - scans, conversions and metadata\nlookups are queued, not run inline. Disabled by default; a consuming\nGitOps repo must also set OMNIBUS_REDIS_URL in `env` below when enabling\nthis, since common.redisEnv would emit REDIS_URL and Omnibus reads\nOMNIBUS_REDIS_URL instead.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "persistence": {
+          "default": true,
+          "title": "persistence",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "1Gi",
+          "title": "size",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "persistence",
+        "size"
+      ],
+      "title": "redis",
+      "type": "object"
+    },
+    "resources": {
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "2Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "75m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "384Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": true,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Next.js build + database migrations on first start.",
+      "properties": {
+        "failureThreshold": {
+          "default": 60,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 5,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "A rolling update would briefly run two pods against one database and one\n/config directory.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/config/cache",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "cache",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "Image conversion / thumbnail cache.\n\nemptyDir, deliberately not on the config volume. It is regenerable by\ndefinition and written constantly while reading, so pushing that traffic\nover a network filesystem makes every page turn a network round trip.\nsizeLimit caps it so a runaway cache evicts this pod rather than filling\nthe node's disk.",
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "emptyDir": {
+                "properties": {
+                  "sizeLimit": {
+                    "default": "10Gi",
+                    "title": "sizeLimit",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sizeLimit"
+                ],
+                "title": "emptyDir",
+                "type": "object"
+              },
+              "name": {
+                "default": "cache",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "emptyDir"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "strategyType",
+    "postgres",
+    "podSecurityContext",
+    "redis",
+    "services",
+    "ingress",
+    "extraContainers",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "volumes",
+    "volumeMounts",
+    "persistence",
+    "serviceAccount",
+    "resources",
+    "autoscaling",
+    "nodeSelector",
+    "tolerations",
+    "affinity",
+    "securityContext"
+  ],
+  "type": "object"
+}
