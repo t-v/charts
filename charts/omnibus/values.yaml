@@ -289,8 +289,17 @@ volumeMounts:
 # -- Config storage, including the SQLite database when postgres.enabled is
 # false. Disabled by default - a consuming GitOps repo should promote this
 # to real persistent storage through its own values override.
+#
+# NOTE: the per-key form (named entries like `config:`, each with its own
+# `enabled`), NOT the single `enabled: false` top-level shape - a consuming
+# GitOps repo overriding this with `persistence.config.enabled: true` would
+# otherwise merge alongside the leftover top-level `enabled: false` key and
+# common.pvc would take the single-PVC branch instead of the named-PVC one,
+# silently rendering nothing.
 persistence:
-  enabled: false
+  config:
+    enabled: false
+    mountPath: "/config"
 
 serviceAccount:
   create: true
