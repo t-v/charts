@@ -260,9 +260,17 @@ autoscaling:
 # Every flow's Apprise node posts to the Apprise HTTP API directly (`tag`,
 # `title`, `body` fields) rather than the FileFlows Apprise plugin element -
 # the plugin needs a ServerUrl set in its own Settings page, so wire that in
-# before relying on it, or keep using curl directly as these flows do. Point
-# `APPRISE_URL`/the Apprise node's target at a real Apprise instance through
-# a values override; the files ship with an example.com placeholder.
+# before relying on it, or keep using curl directly as these flows do. The
+# target URL is `{{ .Values.appriseUrl }}`, templated into the flow JSON at
+# render time (see templates/flows-configmap.yaml) - set `appriseUrl` below
+# through a values override rather than editing files/*.json directly.
+#
+# -- An empty Apprise target disables nothing by itself (an empty URL still
+# gets curl'd and simply fails each time, which is harmless but noisy in
+# the job's own run history inside FileFlows) - point this at a real
+# Apprise (or any Apprise-API-compatible) instance.
+appriseUrl: "http://apprise.example.com:8000/notify/example"
+
 jobs:
   seed-flows:
     enabled: true
