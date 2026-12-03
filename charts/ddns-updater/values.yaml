@@ -1,0 +1,205 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for ddns-updater.
+# This is a YAML-formatted file.
+#
+# Keeps dynamic DNS records pointed at the current public IP. One pod handles
+# every provider - adding a second dynamic domain is an entry in config.json,
+# not another deployment.
+#
+# ⚠️ THE CONFIGURATION IS NOT IN THIS FILE. ddns-updater puts credentials
+# INLINE in config.json (each provider entry carries its own token or
+# username/password), so the whole file is a secret. A consuming GitOps repo
+# should provision it as a Kubernetes Secret (named to match
+# `volumes.config.secret.secretName` below) with a `config.json` key, never
+# as a plain values override.
+#
+# The structure, with credentials elided, is:
+#
+#   {
+#     "settings": [
+#       { "provider": "duckdns",
+#         "domain":   "example.duckdns.org",
+#         "token":    "<duckdns token>",
+#         "ip_version": "ipv4" }
+#     ]
+#   }
+#
+# See https://github.com/qdm12/ddns-updater#configuration for every
+# supported provider's own field shape - they are not uniform (some use
+# `token`, some `key`, some `username`/`password`).
+
+image:
+  repository: mirror.gcr.io/qmcgaw/ddns-updater
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Recreate, not RollingUpdate. Two updaters briefly running together
+# would both resolve and both PUT the same record - harmless, but it
+# doubles the request rate against providers that rate-limit updates,
+# for no benefit.
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8000
+        protocol: TCP
+
+# -- Status UI - worth publishing, because it is the ONLY place the
+# current state is visible. ddns-updater logs only when it CHANGES
+# something, so once a record is correct the logs go quiet and a healthy
+# updater looks identical to a dead one in `kubectl logs`. The UI shows
+# each record's current value, when it last changed and the last error.
+#
+# ⚠️ It has NO authentication of its own, and it displays every domain
+# this instance answers for. Put an auth proxy (Authelia ExtAuthz or
+# equivalent) in front before enabling this - it is read-only (the UI
+# cannot edit records or credentials), so the exposure is disclosure,
+# not control, but disclosure of every domain and its current DNS state
+# is still worth gating.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # -- The config is mounted READ-ONLY from a Secret, so it cannot live
+  # in the data directory: ddns-updater also writes updates.json next to
+  # it, and pointing both at the same path fails every cycle with
+  # "ERROR opening file: open /updater/data/updates.json: read-only file
+  # system". Config on its own read-only mount, data directory on a
+  # writable emptyDir - see `volumes`/`volumeMounts` below.
+  - name: CONFIG_FILEPATH
+    value: "/config/config.json"
+  - name: DATADIR
+    value: "/updater/data"
+  # -- How often to re-check the public IP. 5m is well inside every
+  # provider's tolerance and means a real IP change is corrected quickly.
+  - name: PERIOD
+    value: "5m"
+  # -- Resolve the public IP over HTTPS, not DNS. If cluster DNS is ever
+  # intermittently unreliable, resolving a provider hostname over it on
+  # every cycle turns each failed lookup into a lost update. Fetching a
+  # public IP-echo service (ipify, by default here) over HTTPS and
+  # caching the address means a transient DNS fault no longer costs an
+  # update cycle.
+  - name: PUBLICIP_HTTP_PROVIDERS
+    value: "ipify"
+  # -- ⚠️ Set this to a PUBLIC resolver, not an in-cluster one, if this
+  # instance's own domain is ever rewritten by an internal DNS server
+  # (a common split-horizon pattern: an internal resolver answers an
+  # app's own public hostname with the cluster's internal gateway
+  # address, so local clients reach it directly instead of hairpinning
+  # out and back). If ddns-updater resolves its own record through that
+  # same internal resolver to check whether an update is needed, it
+  # sees the internal address, compares it to the real public address,
+  # concludes the record is stale, and rewrites it EVERY CYCLE forever -
+  # against a provider that rate-limits updates. Pointing the resolver
+  # at a public server instead makes the comparison meaningful, and
+  # also means this pod's own updates do not depend on cluster DNS
+  # being healthy.
+  - name: RESOLVER_ADDRESS
+    value: "1.1.1.1:53"
+  # -- IPv4 only by default. Set to a real prefix length only if this
+  # instance's own domains also need an AAAA record maintained.
+  - name: IPV6_PREFIX
+    value: "/128"
+  - name: LOG_LEVEL
+    value: "info"
+  - name: LOG_CALLER
+    value: "hidden"
+
+# -- The image runs as uid 1000 and only ever READS the mounted config,
+# so no fsGroup or chown is needed - which is why this can sit on a
+# secret mount rather than needing a writable volume.
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 10
+  periodSeconds: 30
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 5
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+
+# -- TWO separate mounts, deliberately. The config carries credentials
+# inline, so it comes from a Secret and is read-only. But ddns-updater
+# also writes updates.json into its DATA directory, and pointing both
+# at the same path makes that write fail every cycle. Keeping them apart
+# lets the credentials stay read-only while the app still has somewhere
+# to write.
+#
+# The data volume is an emptyDir rather than a PVC by default:
+# updates.json is only a human-readable change history for the status
+# UI, the DNS records themselves are the source of truth, and it is
+# usually not worth a volume for it. History resets on restart.
+#
+# `volumes.config.secret.secretName` must name a Secret a consuming
+# GitOps repo provisions separately - see the warning at the top of
+# this file.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumes:
+  - name: config
+    secret:
+      secretName: ddns-updater-config
+      items:
+        - key: config.json
+          path: config.json
+  - name: data
+    emptyDir: {}
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumeMounts:
+  - name: config
+    mountPath: /config
+    readOnly: true
+  - name: data
+    mountPath: /updater/data
+
+serviceAccount:
+  create: true
+  automount: false
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
