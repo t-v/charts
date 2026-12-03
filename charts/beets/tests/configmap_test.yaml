@@ -1,0 +1,19 @@
+suite: beets configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders the settings and scripts ConfigMaps
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 0
+        isKind:
+          of: ConfigMap
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-beets-scripts
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-beets-settings
