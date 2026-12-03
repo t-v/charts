@@ -1,0 +1,33 @@
+suite: livekit service
+templates:
+  - templates/service.yaml
+tests:
+  - it: renders only the signalling Service by default (media is disabled)
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-livekit
+      - equal:
+          path: spec.type
+          value: ClusterIP
+
+  - it: renders a second LoadBalancer Service when media is enabled
+    set:
+      services:
+        media:
+          enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-livekit-media
+      - documentIndex: 1
+        equal:
+          path: spec.type
+          value: LoadBalancer

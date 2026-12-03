@@ -1,0 +1,48 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: livekit
+description: Open source WebRTC SFU, the media server behind MatrixRTC (Element Call) and similar deployments
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - livekit
+  - webrtc
+  - sfu
+  - matrixrtc
+  - element-call
+
+home: https://livekit.io/
+sources:
+  - https://github.com/livekit/livekit
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No icon: neither dashboard-icons nor selfh.st/icons ships one, and
+# upstream's own repository carries no standalone logo asset at a stable
+# URL.
+
+annotations:
+  artifacthub.io/category: networking
+  artifacthub.io/license: Apache-2.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

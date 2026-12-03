@@ -1,0 +1,38 @@
+suite: livekit deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: livekit/livekit-server:latest@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+
+  - it: disables legacy service-link env vars, since LIVEKIT_PORT collides with the app's own config
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: passes --config pointing at the mounted livekit.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["--config", "/etc/livekit/livekit.yaml"]
+
+  - it: mounts the config ConfigMap read-only
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /etc/livekit
+            readOnly: true
+
+  - it: stays at one replica by default (scaling needs Redis for shared room state)
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
