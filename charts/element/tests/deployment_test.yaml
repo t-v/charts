@@ -1,0 +1,40 @@
+suite: element deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "1.12.29"
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/element-hq/element-web:1.12.29
+
+  - it: exposes port 8080, not the image's broken default of 80
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8080
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ELEMENT_WEB_PORT
+            value: "8080"
+
+  - it: mounts config.json via subPath so the rest of the bundle survives
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /app/config.json
+            subPath: config.json
+            readOnly: true
+
+  - it: runs as the nginx image's own non-root uid
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 101

@@ -1,0 +1,17 @@
+suite: element configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders the config ConfigMap with integrations disabled by default
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-element-config
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"integrations_ui_url":\s*""'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"use_exclusively":\s*true'
