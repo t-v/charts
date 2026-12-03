@@ -832,33 +832,12 @@
       "type": "array"
     },
     "volumes": {
-      "description": "Library/download volumes. Empty by default - a consuming GitOps repo\nmounts its own downloads share here through its own values override.",
+      "description": "Library/download volumes. A consuming GitOps repo mounts its own\ndownloads share here through its own values override, in addition to\nthe `run` scratch volume below.\n",
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "emptyDir": {
-                "required": [],
-                "title": "emptyDir",
-                "type": "object"
-              },
-              "name": {
-                "default": "run",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "emptyDir"
-            ],
-            "type": "object"
-          }
-        ],
         "required": []
       },
-      "title": "volumes",
-      "type": "array"
+      "required": [],
+      "title": "volumes"
     }
   },
   "required": [
@@ -874,7 +853,6 @@
     "readinessProbe",
     "command",
     "args",
-    "volumes",
     "volumeMounts",
     "persistence",
     "serviceAccount",

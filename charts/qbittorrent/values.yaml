@@ -127,8 +127,14 @@ args:
     rm -f /config/qBittorrent/config/lockfile /config/qBittorrent/config/ipc-socket 2>/dev/null
     exec /sbin/tini -g -- /entrypoint.sh
 
-# -- Library/download volumes. Empty by default - a consuming GitOps repo
-# mounts its own downloads share here through its own values override.
+# -- Library/download volumes. A consuming GitOps repo mounts its own
+# downloads share here through its own values override, in addition to
+# the `run` scratch volume below.
+#
+# @schema
+# items:
+#   required: []
+# @schema
 volumes:
   - name: run
     emptyDir: {}

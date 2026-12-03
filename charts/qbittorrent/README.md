@@ -76,4 +76,4 @@ Kubernetes: `>=1.23.0-0`
 | strategyType | string | `"Recreate"` | Only one instance may own the /config lockfile and the resume data. |
 | tolerations | list | `[]` |  |
 | volumeMounts | list | `[{"mountPath":"/run","name":"run"}]` | Mount points matching `volumes` above. |
-| volumes | list | `[{"emptyDir":{},"name":"run"}]` | Library/download volumes. Empty by default - a consuming GitOps repo mounts its own downloads share here through its own values override. |
+| volumes | list | `[{"emptyDir":{},"name":"run"}]` | Library/download volumes. A consuming GitOps repo mounts its own downloads share here through its own values override, in addition to the `run` scratch volume below.  @schema items:   required: [] @schema |
