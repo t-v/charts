@@ -86,107 +86,12 @@
     },
     "env": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "name": {
-                "default": "PUID",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "99",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "PGID",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "100",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "APPRISE_STATEFUL_MODE",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "simple",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "APPRISE_WORKER_COUNT",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "1",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "APPRISE_ADMIN",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "y",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "env",
-      "type": "array"
+      "required": [],
+      "title": "env"
     },
     "extraContainers": {
       "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
@@ -738,7 +643,6 @@
     "strategyType",
     "services",
     "ingress",
-    "env",
     "command",
     "livenessProbe",
     "readinessProbe",

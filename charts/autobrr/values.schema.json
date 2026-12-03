@@ -75,87 +75,12 @@
     },
     "env": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "name": {
-                "default": "AUTOBRR__HOST",
-                "title": "name",
-                "type": "string"
-              },
-              "valueFrom": {
-                "properties": {
-                  "fieldRef": {
-                    "properties": {
-                      "fieldPath": {
-                        "default": "status.podIP",
-                        "title": "fieldPath",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "fieldPath"
-                    ],
-                    "title": "fieldRef",
-                    "type": "object"
-                  }
-                },
-                "required": [
-                  "fieldRef"
-                ],
-                "title": "valueFrom",
-                "type": "object"
-              }
-            },
-            "required": [
-              "name",
-              "valueFrom"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "AUTOBRR__PORT",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "7474",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "AUTOBRR__CHECK_FOR_UPDATES",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "false",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "env",
-      "type": "array"
+      "required": [],
+      "title": "env"
     },
     "extraContainers": {
       "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
@@ -650,7 +575,6 @@
     "livenessProbe",
     "readinessProbe",
     "dependencies",
-    "env",
     "persistence",
     "serviceAccount",
     "resources",

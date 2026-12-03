@@ -48,6 +48,11 @@ ingress:
   enabled: false
   hosts: []
 
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 env:
   - name: TZ
     value: "UTC"

@@ -33,6 +33,11 @@ ingress:
   enabled: false
   hosts: []
 
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 env:
   - name: PUID
     value: "99"

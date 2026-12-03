@@ -68,31 +68,12 @@
     },
     "env": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "name": {
-                "default": "TZ",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "UTC",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "env",
-      "type": "array"
+      "required": [],
+      "title": "env"
     },
     "extraContainers": {
       "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
@@ -722,7 +703,6 @@
     "podSecurityContext",
     "services",
     "ingress",
-    "env",
     "livenessProbe",
     "readinessProbe",
     "startupProbe",

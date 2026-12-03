@@ -73,88 +73,12 @@
     },
     "env": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "name": {
-                "default": "TZ",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "UTC",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "LOG_LEVEL",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "info",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "LOG_HTML",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "false",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "CAPTCHA_SOLVER",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "none",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "env",
-      "type": "array"
+      "required": [],
+      "title": "env"
     },
     "extraContainers": {
       "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
@@ -681,7 +605,6 @@
     "ingress",
     "livenessProbe",
     "readinessProbe",
-    "env",
     "serviceAccount",
     "resources",
     "autoscaling"
