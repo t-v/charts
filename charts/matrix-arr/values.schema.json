@@ -1,0 +1,2199 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "appConfig": {
+      "additionalProperties": true,
+      "description": "------------------------------------------------------------------------- #\nappConfig is rendered to /app/config.json by templates/configmap.yaml.\n\nEverything below is PRESENTATION and ROUTING, deliberately kept out of the\nPython. The program knows how to reach Matrix and how to flatten Sonarr's,\nRadarr's and Lidarr's three different payload shapes into one `_` namespace;\nit does not know that a grab shows Quality before Size. That belongs in a\ndiff, which is the whole reason this is a chart and not a setting typed into\nan app's web UI.\n\nroutes (room IDs) and matrix.homeserverUrl/userId are GENERIC placeholders\nbelow - a consuming GitOps repo overrides the whole appConfig block through\nits own values override with its real homeserver, room IDs and whichever of\nthe senders below it actually runs.\n------------------------------------------------------------------------- #\n",
+      "properties": {
+        "events": {
+          "description": "---------------------------------------------------------------------- #\nEvent templates.\n\nEach event renders as four optional lead lines followed by fields:\n\n  heading   small, muted, bold      - which app sent this\n  title     \u003ch4\u003e in the accent      - THE thing that happened to\n  subtitle  bold body text          - what happened\n  meta      muted                   - genres, rating: context, not data\n  fields[]  label + value rows\n\nThe size difference IS the hierarchy. Matrix has exactly one weight\n(\u003cstrong\u003e) and no CSS, so a message that marks up title, labels and\nheadings all the same way flattens to a log line no matter how much\ninformation it carries. Only the heading tag gives a real size change.\n\nPlaceholders are {dotted.path} into the raw webhook payload, plus the `_`\nnamespace the program derives (see files/matrix_arr.py: derive()).\nOptional |filters: bytes, duration, join, upper, lower, title, round1, int,\nfirst, count, raw.\n\n`title` is hyperlinked to `titleUrl`, defaulting to {_.url} - the first\nmetadata link the program derived.\n\nPer field: `inline: true` groups consecutive fields onto ONE line, the same\nmodel Discord uses for its own short fields. `style:` is one of:\n  code       inline monospace chip\n  codeblock  fenced block, label on its own line above it\n  muted      de-emphasised text\n\nA field whose placeholder resolves to nothing is DROPPED, whole. That is\nwhat lets one shared field list serve Sonarr, Radarr and Lidarr: Lidarr\nsends no customFormatScore, so that row simply does not appear. 0 and false\nare NOT nothing - Sonarr sends customFormatScore=0 constantly and Discord\nprints it, so dropping on falsiness would quietly disagree with the other\nroom.\n\nLiteral text here is raw HTML by design (\u003ccode\u003e, \u003cem\u003e), but substituted\nVALUES are HTML-escaped unless passed through |raw. Only derived values\nbuilt by the program - {_.links|raw} - should ever use it. A release title\ncontaining \u0026 or \u003c would otherwise corrupt the message.\n---------------------------------------------------------------------- #",
+          "properties": {
+            "ApplicationUpdate": {
+              "properties": {
+                "color": {
+                  "default": "#3498db",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "from",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "code",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{previousVersion}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "to",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "code",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{newVersion}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style",
+                          "inline"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{instanceName}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "Updated",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{message}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "ApplicationUpdate",
+              "type": "object"
+            },
+            "Download": {
+              "properties": {
+                "color": {
+                  "default": "#43b581",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Quality",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.quality}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Size",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{_.size}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "via",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{downloadClient}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "Release",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "codeblock",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.releaseTitle}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "value": {
+                            "default": "{_.links|raw}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": "fanart",
+                  "title": "image",
+                  "type": "string"
+                },
+                "meta": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "meta",
+                  "type": "array"
+                },
+                "subtitle": {
+                  "default": "{_.noun} imported",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "meta",
+                "image",
+                "fields"
+              ],
+              "title": "Download",
+              "type": "object"
+            },
+            "EpisodeFileDelete": {
+              "description": "Deletions are quiet by design - worth a record, not worth artwork.",
+              "properties": {
+                "color": {
+                  "default": "#ed4245",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "reason",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{deleteReason}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "File deleted",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "EpisodeFileDelete",
+              "type": "object"
+            },
+            "Grab": {
+              "properties": {
+                "color": {
+                  "default": "#5865f2",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Quality",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.quality}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Size",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{_.size}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Group",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.releaseGroup}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Score",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.customFormatScore}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "Release",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "codeblock",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.releaseTitle}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "via",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.indexer}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "value": {
+                            "default": "{_.links|raw}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": "fanart",
+                  "title": "image",
+                  "type": "string"
+                },
+                "meta": {
+                  "description": "A LIST, not one string: a segment whose value is missing drops on its\nown. Written as a single string, one absent rating would take the\ngenres with it - see build_message() in files/matrix_arr.py.",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "meta",
+                  "type": "array"
+                },
+                "subtitle": {
+                  "default": "{_.noun} grabbed",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "meta",
+                "image",
+                "fields"
+              ],
+              "title": "Grab",
+              "type": "object"
+            },
+            "Health": {
+              "properties": {
+                "color": {
+                  "default": "#faa61a",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "check",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{type}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "value": {
+                            "default": "{wikiUrl}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{instanceName}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "Health {level|lower}",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{message}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "Health",
+              "type": "object"
+            },
+            "HealthRestored": {
+              "properties": {
+                "color": {
+                  "default": "#43b581",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "check",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{type}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{instanceName}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "Health restored",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{message}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "HealthRestored",
+              "type": "object"
+            },
+            "ManualInteractionRequired": {
+              "properties": {
+                "color": {
+                  "default": "#ed4245",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "client",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{downloadClient}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "style": {
+                            "default": "code",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{downloadInfo.title}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "Needs attention",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "ManualInteractionRequired",
+              "type": "object"
+            },
+            "MovieFileDelete": {
+              "properties": {
+                "color": {
+                  "default": "#ed4245",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "reason",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "muted",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{deleteReason}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "File deleted",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "MovieFileDelete",
+              "type": "object"
+            },
+            "Rename": {
+              "description": "Rename fires once PER FILE. A library re-organisation would post\nhundreds of messages, so it is off rather than absent - absent would read\nas \"nobody thought about it\" and get added back.",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "title": "Rename",
+              "type": "object"
+            },
+            "Test": {
+              "properties": {
+                "color": {
+                  "default": "#99aab5",
+                  "title": "color",
+                  "type": "string"
+                },
+                "heading": {
+                  "default": "{instanceName}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "matrix-arr is wired up correctly",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "Notification test",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image"
+              ],
+              "title": "Test",
+              "type": "object"
+            },
+            "Upgrade": {
+              "description": "Not a real eventType. The *arr apps send an import and an upgrade as the\nsame \"Download\" event and distinguish them only by isUpgrade, which is\nthe sort of thing worth seeing at a glance rather than reading a field\nfor. See event_key() in files/matrix_arr.py.",
+              "properties": {
+                "color": {
+                  "default": "#1abc9c",
+                  "title": "color",
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Quality",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.quality}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Size",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{_.size}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "inline": {
+                            "default": true,
+                            "title": "inline",
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "default": "Score",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.customFormatScore}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "inline"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "label": {
+                            "default": "Release",
+                            "title": "label",
+                            "type": "string"
+                          },
+                          "style": {
+                            "default": "codeblock",
+                            "title": "style",
+                            "type": "string"
+                          },
+                          "value": {
+                            "default": "{release.releaseTitle}",
+                            "title": "value",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value",
+                          "style"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "fields",
+                  "type": "array"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": "fanart",
+                  "title": "image",
+                  "type": "string"
+                },
+                "subtitle": {
+                  "default": "{_.noun} upgraded",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image",
+                "fields"
+              ],
+              "title": "Upgrade",
+              "type": "object"
+            },
+            "default": {
+              "description": "Anything not named above: still delivered, but plainly. Without this a\nnew *arr event type would be dropped silently, which is the same\nsuccess-shaped non-delivery this whole service exists to avoid.",
+              "properties": {
+                "color": {
+                  "default": "#7289da",
+                  "title": "color",
+                  "type": "string"
+                },
+                "heading": {
+                  "default": "{_.instance}",
+                  "title": "heading",
+                  "type": "string"
+                },
+                "image": {
+                  "default": false,
+                  "title": "image",
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "default": "{_.event}",
+                  "title": "subtitle",
+                  "type": "string"
+                },
+                "title": {
+                  "default": "{_.title}",
+                  "title": "title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "heading",
+                "title",
+                "subtitle",
+                "image"
+              ],
+              "title": "default",
+              "type": "object"
+            }
+          },
+          "required": [
+            "Grab",
+            "Download",
+            "Upgrade",
+            "Test",
+            "Health",
+            "HealthRestored",
+            "ApplicationUpdate",
+            "ManualInteractionRequired",
+            "EpisodeFileDelete",
+            "MovieFileDelete",
+            "Rename",
+            "default"
+          ],
+          "title": "events",
+          "type": "object"
+        },
+        "http": {
+          "properties": {
+            "address": {
+              "default": "0.0.0.0",
+              "title": "address",
+              "type": "string"
+            },
+            "basicPassword": {
+              "default": "${WEBHOOK_PASSWORD}",
+              "title": "basicPassword",
+              "type": "string"
+            },
+            "basicUsername": {
+              "default": "arr",
+              "description": "The *arr apps are in-cluster, but there is no NetworkPolicy here and any\npod in any namespace can reach this Service. Basic auth means a\ncompromised pod cannot trivially forge messages into the rooms.",
+              "title": "basicUsername",
+              "type": "string"
+            },
+            "metricsPath": {
+              "default": "/metrics",
+              "title": "metricsPath",
+              "type": "string"
+            },
+            "pathPrefix": {
+              "default": "/arr",
+              "title": "pathPrefix",
+              "type": "string"
+            },
+            "port": {
+              "default": 9099,
+              "title": "port",
+              "type": "integer"
+            },
+            "queueSize": {
+              "default": 256,
+              "title": "queueSize",
+              "type": "integer"
+            },
+            "workers": {
+              "default": 2,
+              "description": "Grabs arrive in bursts when a season is added; the queue absorbs that so\nthe *arr's webhook client never blocks on a poster download.",
+              "title": "workers",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "address",
+            "port",
+            "pathPrefix",
+            "metricsPath",
+            "basicUsername",
+            "basicPassword",
+            "workers",
+            "queueSize"
+          ],
+          "title": "http",
+          "type": "object"
+        },
+        "matrix": {
+          "properties": {
+            "accessToken": {
+              "default": "${MATRIX_ACCESS_TOKEN}",
+              "title": "accessToken",
+              "type": "string"
+            },
+            "homeserverUrl": {
+              "default": "http://localhost:8008",
+              "title": "homeserverUrl",
+              "type": "string"
+            },
+            "retries": {
+              "default": 3,
+              "title": "retries",
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "default": 20,
+              "title": "timeoutSeconds",
+              "type": "integer"
+            },
+            "userId": {
+              "default": "@notifier:example.org",
+              "title": "userId",
+              "type": "string"
+            }
+          },
+          "required": [
+            "homeserverUrl",
+            "userId",
+            "accessToken",
+            "timeoutSeconds",
+            "retries"
+          ],
+          "title": "matrix",
+          "type": "object"
+        },
+        "media": {
+          "properties": {
+            "cacheSize": {
+              "default": 512,
+              "description": "Every episode of a series carries the same artwork URL. Without this\ncache a weekly show re-uploads the same JPEG all season.",
+              "title": "cacheSize",
+              "type": "integer"
+            },
+            "enabled": {
+              "default": true,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "maxBytes": {
+              "default": 12582912,
+              "description": "A consuming GitOps repo should size this under its homeserver's own\nmax_upload_size. Fanart is larger than a poster, hence headroom over a\nplain 8MB budget.",
+              "title": "maxBytes",
+              "type": "integer"
+            },
+            "mode": {
+              "default": "inline",
+              "description": "Matrix \u003cimg\u003e accepts ONLY mxc:// URIs. A remote artwork URL renders as\nnothing at all in Element - no broken-image icon, no error - so every\nimage is fetched and re-uploaded to the homeserver's media repo.\n\ninline  : \u003cimg\u003e at the BOTTOM of formatted_body, sized by style.imageWidth.\n          Matches where Discord puts its embed image, and keeps the text\n          first, which is the part worth reading.\ncaption : one m.image event carrying artwork AND text (MSC2530). Element\n          puts the image FIRST and at full width, which buries the fields\n          under a large picture - the reason this is no longer default.\nnone    : text only, no upload.",
+              "title": "mode",
+              "type": "string"
+            },
+            "timeoutSeconds": {
+              "default": 15,
+              "title": "timeoutSeconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "mode",
+            "maxBytes",
+            "timeoutSeconds",
+            "cacheSize"
+          ],
+          "title": "media",
+          "type": "object"
+        },
+        "routes": {
+          "description": "Path segment -\u003e room. Pinned by room ID, not alias: IDs are permanent,\naliases are reassignable, so renaming a room will not silently stop\ndelivery. GENERIC PLACEHOLDERS - a consuming GitOps repo replaces every\nroom ID here with its own.",
+          "properties": {
+            "movies": {
+              "properties": {
+                "room": {
+                  "default": "!replace-with-a-real-room-id:example.org",
+                  "title": "room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "room"
+              ],
+              "title": "movies",
+              "type": "object"
+            },
+            "series": {
+              "properties": {
+                "room": {
+                  "default": "!replace-with-a-real-room-id:example.org",
+                  "title": "room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "room"
+              ],
+              "title": "series",
+              "type": "object"
+            }
+          },
+          "required": [
+            "series",
+            "movies"
+          ],
+          "title": "routes",
+          "type": "object"
+        },
+        "style": {
+          "description": "Presentation knobs shared by every event, so a change of taste is one edit\nrather than fourteen.",
+          "properties": {
+            "accentColor": {
+              "default": "#7289da",
+              "description": "Fallback when an event defines no colour of its own.",
+              "title": "accentColor",
+              "type": "string"
+            },
+            "frame": {
+              "default": false,
+              "description": "The \u003cblockquote\u003e wrapper: indents the message and draws a left rule.\n\nOFF after comparing both side by side in Element. It reads as a QUOTE -\nwhich is exactly what it is - so every notification looked like the bot\nwas quoting somebody. The rule also cannot be coloured (no attribute on\nblockquote survives the sanitiser), so it could not become the accent bar\nit was standing in for, and the indent stole width from the fields.",
+              "title": "frame",
+              "type": "boolean"
+            },
+            "imageWidth": {
+              "default": 480,
+              "description": "Element honours width/height on \u003cimg\u003e. Without a cap the artwork arrives\nfull-bleed and dwarfs the text it belongs to.",
+              "title": "imageWidth",
+              "type": "integer"
+            },
+            "labelBold": {
+              "default": true,
+              "title": "labelBold",
+              "type": "boolean"
+            },
+            "labelColor": {
+              "default": "#8b95a1",
+              "description": "Field labels. Discord renders them a shade off the value and BOLD, which\nis what makes a field list scannable: the eye lands on the labels, not on\na wall of equal-weight text. Kept as its own knob rather than reusing\nmutedColor because a label is structure, while muted body text is just\nde-emphasised - they drift apart as soon as either is tuned.",
+              "title": "labelColor",
+              "type": "string"
+            },
+            "mutedColor": {
+              "default": "#7c8794",
+              "description": "Secondary text: field labels, the app name, the indexer line.\n\nMust be legible on BOTH the light and dark themes, which rules out\neverything near white and everything near black - the obvious choices.\nThis grey clears roughly 4:1 against both. Discord never has to solve\nthis because its embeds are always on a dark panel.",
+              "title": "mutedColor",
+              "type": "string"
+            },
+            "separator": {
+              "default": "\u0026nbsp;\u0026nbsp;\u0026#183;\u0026nbsp;\u0026nbsp;",
+              "description": "Separator between fields grouped on one line. The padded middle dot is\nwhat stops \"Quality WEBDL-1080p Size 1013.8 MB\" running together -\nMatrix has no CSS, so the gap has to be a character.",
+              "title": "separator",
+              "type": "string"
+            },
+            "titleTag": {
+              "default": "h4",
+              "description": "h4 is the sweet spot: clearly larger than body text without the slab of\nvertical margin h1-h3 bring. h5/h6 are SMALLER than body text in Element,\nso they read as a mistake rather than as a title.",
+              "title": "titleTag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mutedColor",
+            "labelColor",
+            "labelBold",
+            "accentColor",
+            "titleTag",
+            "separator",
+            "imageWidth",
+            "frame"
+          ],
+          "title": "style",
+          "type": "object"
+        }
+      },
+      "required": [
+        "matrix",
+        "http",
+        "style",
+        "media",
+        "routes",
+        "events"
+      ],
+      "title": "appConfig"
+    },
+    "args": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          }
+        ],
+        "required": []
+      },
+      "title": "args",
+      "type": "array"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "command": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "required": []
+      },
+      "title": "command",
+      "type": "array"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and `common.imageupdater` derive an ImageUpdater entry for each with\n`updateStrategy: digest` and a helm write-back target pointing at this exact\npath - so the resolved `\u003ctag\u003e\ntag and a bad image is revertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"              # the updater appends\n    # updateStrategy: digest    # default; overridable per entry\n    # alias: redis              # defaults to the key\n    # allowTags: \"regexp:^v7\\\\.\"\n    # ignoreTags: [\"latest\"]\n    # pullSecret: \"\"\n    # platforms: [\"linux/amd64\"]\n    # enabled: false            # keep the value, drop it from the CR\n```",
+      "required": [],
+      "title": "extraImages"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "yaml-language-server: $schema=values.schema.json\n\nA stock python image, running first-party code from files/matrix_arr.py via\na ConfigMap.\n\nThis is the only chart shaped like that, so it deserves justifying. The\nusual pattern - point image.repository at an upstream project - has no\ncandidate: nothing upstream turns an *arr Webhook into Matrix HTML.\nmatrix-hookshot comes closest but needs an appservice registration on the\nhomeserver, and its per-room JS transforms are configured at runtime, which\nputs the formatting back outside git.\n\nThe consequence to respect when editing files/matrix_arr.py: it must stay\nSTDLIB-ONLY. There is no pip install step and there must not be one - a pod\nthat reaches PyPI on every start puts a third-party outage between a\ndownload client and a notification.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "mirror.gcr.io/library/python",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "3.13-alpine",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override,\ntypically for LAN-only senders (e.g. a NAS notification agent) that\ncannot reach a cluster-DNS Service.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "Both probes hit /healthz rather than the webhook paths: those only\nanswer POST with credentials, so probing one would either fail or post\nan empty event into a room.",
+      "properties": {
+        "failureThreshold": {
+          "default": 5,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthz",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "properties": {
+        "checksum/code": {
+          "default": "{{ .Files.Get \"files/matrix_arr.py\" | sha256sum }}",
+          "title": "checksum/code",
+          "type": "string"
+        },
+        "checksum/config": {
+          "default": "{{ toYaml .Values.appConfig | sha256sum }}",
+          "description": "Rolls the pod when either the routing or the program changes. Without\nboth of these an edit leaves a GitOps tool reporting Synced while the\npod still runs the old code against the old room mapping.",
+          "title": "checksum/config",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checksum/config",
+        "checksum/code"
+      ],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "properties": {
+        "runAsGroup": {
+          "default": 1000,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsNonRoot": {
+          "default": true,
+          "title": "runAsNonRoot",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "default": 1000,
+          "title": "runAsUser",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthz",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 5,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 15,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "resources": {
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "192Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "10m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "48Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "default": false,
+          "title": "allowPrivilegeEscalation",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "properties": {
+            "drop": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "drop",
+              "type": "array"
+            }
+          },
+          "required": [
+            "drop"
+          ],
+          "title": "capabilities",
+          "type": "object"
+        },
+        "readOnlyRootFilesystem": {
+          "default": true,
+          "title": "readOnlyRootFilesystem",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowPrivilegeEscalation",
+        "readOnlyRootFilesystem",
+        "capabilities"
+      ],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "description": "Without this a broken bridge is SILENT: the rooms just go quiet,\nwhich is indistinguishable from a week with no downloads.",
+      "properties": {
+        "main": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "interval": {
+              "default": "60s",
+              "title": "interval",
+              "type": "string"
+            },
+            "path": {
+              "default": "/metrics",
+              "title": "path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "path",
+            "interval"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "serviceMonitors",
+      "type": "object"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "Not stateful and not browsed - a single replica is the honest shape.\nRecreate rather than RollingUpdate because two copies briefly alive\nwould double-post every grab, which reads as an *arr bug rather than a\ndeployment artefact.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/app",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "app",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "configMap": {
+                "properties": {
+                  "name": {
+                    "default": "matrix-arr-app",
+                    "title": "name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "title": "configMap",
+                "type": "object"
+              },
+              "name": {
+                "default": "app",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "configMap"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "command",
+    "args",
+    "strategyType",
+    "autoscaling",
+    "serviceAccount",
+    "services",
+    "ingress",
+    "serviceMonitors",
+    "volumeMounts",
+    "volumes",
+    "podAnnotations",
+    "podSecurityContext",
+    "securityContext",
+    "livenessProbe",
+    "readinessProbe",
+    "resources"
+  ],
+  "type": "object"
+}

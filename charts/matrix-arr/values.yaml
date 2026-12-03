@@ -1,0 +1,465 @@
+# yaml-language-server: $schema=values.schema.json
+#
+# A stock python image, running first-party code from files/matrix_arr.py via
+# a ConfigMap.
+#
+# This is the only chart shaped like that, so it deserves justifying. The
+# usual pattern - point image.repository at an upstream project - has no
+# candidate: nothing upstream turns an *arr Webhook into Matrix HTML.
+# matrix-hookshot comes closest but needs an appservice registration on the
+# homeserver, and its per-room JS transforms are configured at runtime, which
+# puts the formatting back outside git.
+#
+# The consequence to respect when editing files/matrix_arr.py: it must stay
+# STDLIB-ONLY. There is no pip install step and there must not be one - a pod
+# that reaches PyPI on every start puts a third-party outage between a
+# download client and a notification.
+image:
+  repository: mirror.gcr.io/library/python
+  pullPolicy: IfNotPresent
+  tag: "3.13-alpine"
+
+command:
+  - python3
+  # -u so logs are not held in a pipe buffer. Without it a crash loses the
+  # traceback that explains it, which is precisely when the log is needed.
+  - "-u"
+  - /app/matrix_arr.py
+args:
+  - --config=/app/config.json
+
+# -- Not stateful and not browsed - a single replica is the honest shape.
+# Recreate rather than RollingUpdate because two copies briefly alive
+# would double-post every grab, which reads as an *arr bug rather than a
+# deployment artefact.
+strategyType: Recreate
+
+autoscaling:
+  enabled: false
+
+serviceAccount:
+  create: true
+  automount: false
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 9099
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override,
+# typically for LAN-only senders (e.g. a NAS notification agent) that
+# cannot reach a cluster-DNS Service.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Without this a broken bridge is SILENT: the rooms just go quiet,
+# which is indistinguishable from a week with no downloads.
+serviceMonitors:
+  main:
+    enabled: false
+    path: /metrics
+    interval: 60s
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # The ConfigMap mount is read-only and the root filesystem is too, so
+  # the interpreter cannot write __pycache__. Without this it retries on
+  # every import and logs a warning per module.
+  - name: PYTHONDONTWRITEBYTECODE
+    value: "1"
+  - name: LOG_LEVEL
+    value: "info"
+
+volumeMounts:
+  - name: app
+    mountPath: /app
+    readOnly: true
+volumes:
+  - name: app
+    configMap:
+      name: matrix-arr-app
+
+podAnnotations:
+  # Rolls the pod when either the routing or the program changes. Without
+  # both of these an edit leaves a GitOps tool reporting Synced while the
+  # pod still runs the old code against the old room mapping.
+  checksum/config: '{{ toYaml .Values.appConfig | sha256sum }}'
+  checksum/code: '{{ .Files.Get "files/matrix_arr.py" | sha256sum }}'
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- Both probes hit /healthz rather than the webhook paths: those only
+# answer POST with credentials, so probing one would either fail or post
+# an empty event into a room.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 5
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 192Mi
+
+# --------------------------------------------------------------------------- #
+# appConfig is rendered to /app/config.json by templates/configmap.yaml.
+#
+# Everything below is PRESENTATION and ROUTING, deliberately kept out of the
+# Python. The program knows how to reach Matrix and how to flatten Sonarr's,
+# Radarr's and Lidarr's three different payload shapes into one `_` namespace;
+# it does not know that a grab shows Quality before Size. That belongs in a
+# diff, which is the whole reason this is a chart and not a setting typed into
+# an app's web UI.
+#
+# routes (room IDs) and matrix.homeserverUrl/userId are GENERIC placeholders
+# below - a consuming GitOps repo overrides the whole appConfig block through
+# its own values override with its real homeserver, room IDs and whichever of
+# the senders below it actually runs.
+# --------------------------------------------------------------------------- #
+#
+# @schema
+# additionalProperties: true
+# @schema
+appConfig:
+  matrix:
+    homeserverUrl: http://localhost:8008
+    userId: "@notifier:example.org"
+    accessToken: ${MATRIX_ACCESS_TOKEN}
+    timeoutSeconds: 20
+    retries: 3
+  http:
+    address: 0.0.0.0
+    port: 9099
+    pathPrefix: /arr
+    metricsPath: /metrics
+    # The *arr apps are in-cluster, but there is no NetworkPolicy here and any
+    # pod in any namespace can reach this Service. Basic auth means a
+    # compromised pod cannot trivially forge messages into the rooms.
+    basicUsername: arr
+    basicPassword: ${WEBHOOK_PASSWORD}
+    # Grabs arrive in bursts when a season is added; the queue absorbs that so
+    # the *arr's webhook client never blocks on a poster download.
+    workers: 2
+    queueSize: 256
+  # Presentation knobs shared by every event, so a change of taste is one edit
+  # rather than fourteen.
+  style:
+    # Secondary text: field labels, the app name, the indexer line.
+    #
+    # Must be legible on BOTH the light and dark themes, which rules out
+    # everything near white and everything near black - the obvious choices.
+    # This grey clears roughly 4:1 against both. Discord never has to solve
+    # this because its embeds are always on a dark panel.
+    mutedColor: "#7c8794"
+    # Field labels. Discord renders them a shade off the value and BOLD, which
+    # is what makes a field list scannable: the eye lands on the labels, not on
+    # a wall of equal-weight text. Kept as its own knob rather than reusing
+    # mutedColor because a label is structure, while muted body text is just
+    # de-emphasised - they drift apart as soon as either is tuned.
+    labelColor: "#8b95a1"
+    labelBold: true
+    # Fallback when an event defines no colour of its own.
+    accentColor: "#7289da"
+    # h4 is the sweet spot: clearly larger than body text without the slab of
+    # vertical margin h1-h3 bring. h5/h6 are SMALLER than body text in Element,
+    # so they read as a mistake rather than as a title.
+    titleTag: h4
+    # Separator between fields grouped on one line. The padded middle dot is
+    # what stops "Quality WEBDL-1080p Size 1013.8 MB" running together -
+    # Matrix has no CSS, so the gap has to be a character.
+    separator: "&nbsp;&nbsp;&#183;&nbsp;&nbsp;"
+    # Element honours width/height on <img>. Without a cap the artwork arrives
+    # full-bleed and dwarfs the text it belongs to.
+    imageWidth: 480
+    # The <blockquote> wrapper: indents the message and draws a left rule.
+    #
+    # OFF after comparing both side by side in Element. It reads as a QUOTE -
+    # which is exactly what it is - so every notification looked like the bot
+    # was quoting somebody. The rule also cannot be coloured (no attribute on
+    # blockquote survives the sanitiser), so it could not become the accent bar
+    # it was standing in for, and the indent stole width from the fields.
+    frame: false
+  media:
+    enabled: true
+    # Matrix <img> accepts ONLY mxc:// URIs. A remote artwork URL renders as
+    # nothing at all in Element - no broken-image icon, no error - so every
+    # image is fetched and re-uploaded to the homeserver's media repo.
+    #
+    # inline  : <img> at the BOTTOM of formatted_body, sized by style.imageWidth.
+    #           Matches where Discord puts its embed image, and keeps the text
+    #           first, which is the part worth reading.
+    # caption : one m.image event carrying artwork AND text (MSC2530). Element
+    #           puts the image FIRST and at full width, which buries the fields
+    #           under a large picture - the reason this is no longer default.
+    # none    : text only, no upload.
+    mode: inline
+    # A consuming GitOps repo should size this under its homeserver's own
+    # max_upload_size. Fanart is larger than a poster, hence headroom over a
+    # plain 8MB budget.
+    maxBytes: 12582912
+    timeoutSeconds: 15
+    # Every episode of a series carries the same artwork URL. Without this
+    # cache a weekly show re-uploads the same JPEG all season.
+    cacheSize: 512
+  # Path segment -> room. Pinned by room ID, not alias: IDs are permanent,
+  # aliases are reassignable, so renaming a room will not silently stop
+  # delivery. GENERIC PLACEHOLDERS - a consuming GitOps repo replaces every
+  # room ID here with its own.
+  routes:
+    series:
+      room: "!replace-with-a-real-room-id:example.org"
+    movies:
+      room: "!replace-with-a-real-room-id:example.org"
+  # ------------------------------------------------------------------------ #
+  # Event templates.
+  #
+  # Each event renders as four optional lead lines followed by fields:
+  #
+  #   heading   small, muted, bold      - which app sent this
+  #   title     <h4> in the accent      - THE thing that happened to
+  #   subtitle  bold body text          - what happened
+  #   meta      muted                   - genres, rating: context, not data
+  #   fields[]  label + value rows
+  #
+  # The size difference IS the hierarchy. Matrix has exactly one weight
+  # (<strong>) and no CSS, so a message that marks up title, labels and
+  # headings all the same way flattens to a log line no matter how much
+  # information it carries. Only the heading tag gives a real size change.
+  #
+  # Placeholders are {dotted.path} into the raw webhook payload, plus the `_`
+  # namespace the program derives (see files/matrix_arr.py: derive()).
+  # Optional |filters: bytes, duration, join, upper, lower, title, round1, int,
+  # first, count, raw.
+  #
+  # `title` is hyperlinked to `titleUrl`, defaulting to {_.url} - the first
+  # metadata link the program derived.
+  #
+  # Per field: `inline: true` groups consecutive fields onto ONE line, the same
+  # model Discord uses for its own short fields. `style:` is one of:
+  #   code       inline monospace chip
+  #   codeblock  fenced block, label on its own line above it
+  #   muted      de-emphasised text
+  #
+  # A field whose placeholder resolves to nothing is DROPPED, whole. That is
+  # what lets one shared field list serve Sonarr, Radarr and Lidarr: Lidarr
+  # sends no customFormatScore, so that row simply does not appear. 0 and false
+  # are NOT nothing - Sonarr sends customFormatScore=0 constantly and Discord
+  # prints it, so dropping on falsiness would quietly disagree with the other
+  # room.
+  #
+  # Literal text here is raw HTML by design (<code>, <em>), but substituted
+  # VALUES are HTML-escaped unless passed through |raw. Only derived values
+  # built by the program - {_.links|raw} - should ever use it. A release title
+  # containing & or < would otherwise corrupt the message.
+  # ------------------------------------------------------------------------ #
+  events:
+    Grab:
+      color: "#5865f2"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "{_.noun} grabbed"
+      # A LIST, not one string: a segment whose value is missing drops on its
+      # own. Written as a single string, one absent rating would take the
+      # genres with it - see build_message() in files/matrix_arr.py.
+      meta:
+        - "{_.genres}"
+        - "&#9733; {_.rating}"
+      image: fanart
+      fields:
+        - label: Quality
+          value: "{release.quality}"
+          inline: true
+        - label: Size
+          value: "{_.size}"
+          inline: true
+        - label: Group
+          value: "{release.releaseGroup}"
+          inline: true
+        - label: Score
+          value: "{release.customFormatScore}"
+          inline: true
+        # A fenced block, as Discord uses. Anime release names run past 200
+        # characters, and inline <code> wraps them mid-token into a ribbon.
+        - label: Release
+          value: "{release.releaseTitle}"
+          style: codeblock
+        - label: via
+          value: "{release.indexer}"
+          style: muted
+          inline: true
+        - value: "{_.links|raw}"
+    Download:
+      color: "#43b581"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "{_.noun} imported"
+      meta:
+        - "{_.genres}"
+        - "&#9733; {_.rating}"
+      image: fanart
+      fields:
+        - label: Quality
+          value: "{release.quality}"
+          inline: true
+        - label: Size
+          value: "{_.size}"
+          inline: true
+        - label: via
+          value: "{downloadClient}"
+          inline: true
+        - label: Release
+          value: "{release.releaseTitle}"
+          style: codeblock
+        - value: "{_.links|raw}"
+    # Not a real eventType. The *arr apps send an import and an upgrade as the
+    # same "Download" event and distinguish them only by isUpgrade, which is
+    # the sort of thing worth seeing at a glance rather than reading a field
+    # for. See event_key() in files/matrix_arr.py.
+    Upgrade:
+      color: "#1abc9c"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "{_.noun} upgraded"
+      image: fanart
+      fields:
+        - label: Quality
+          value: "{release.quality}"
+          inline: true
+        - label: Size
+          value: "{_.size}"
+          inline: true
+        - label: Score
+          value: "{release.customFormatScore}"
+          inline: true
+        - label: Release
+          value: "{release.releaseTitle}"
+          style: codeblock
+    Test:
+      color: "#99aab5"
+      heading: "{instanceName}"
+      title: "Notification test"
+      subtitle: "matrix-arr is wired up correctly"
+      image: false
+    Health:
+      color: "#faa61a"
+      heading: "{instanceName}"
+      title: "{message}"
+      subtitle: "Health {level|lower}"
+      image: false
+      fields:
+        - label: check
+          value: "{type}"
+          style: muted
+          inline: true
+        - value: "{wikiUrl}"
+    HealthRestored:
+      color: "#43b581"
+      heading: "{instanceName}"
+      title: "{message}"
+      subtitle: "Health restored"
+      image: false
+      fields:
+        - label: check
+          value: "{type}"
+          style: muted
+    ApplicationUpdate:
+      color: "#3498db"
+      heading: "{instanceName}"
+      title: "{message}"
+      subtitle: "Updated"
+      image: false
+      fields:
+        - label: from
+          value: "{previousVersion}"
+          style: code
+          inline: true
+        - label: to
+          value: "{newVersion}"
+          style: code
+          inline: true
+    ManualInteractionRequired:
+      color: "#ed4245"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "Needs attention"
+      image: false
+      fields:
+        - label: client
+          value: "{downloadClient}"
+          style: muted
+          inline: true
+        - value: "{downloadInfo.title}"
+          style: code
+    # Deletions are quiet by design - worth a record, not worth artwork.
+    EpisodeFileDelete:
+      color: "#ed4245"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "File deleted"
+      image: false
+      fields:
+        - label: reason
+          value: "{deleteReason}"
+          style: muted
+    MovieFileDelete:
+      color: "#ed4245"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "File deleted"
+      image: false
+      fields:
+        - label: reason
+          value: "{deleteReason}"
+          style: muted
+    # Rename fires once PER FILE. A library re-organisation would post
+    # hundreds of messages, so it is off rather than absent - absent would read
+    # as "nobody thought about it" and get added back.
+    Rename:
+      enabled: false
+    # Anything not named above: still delivered, but plainly. Without this a
+    # new *arr event type would be dropped silently, which is the same
+    # success-shaped non-delivery this whole service exists to avoid.
+    default:
+      color: "#7289da"
+      heading: "{_.instance}"
+      title: "{_.title}"
+      subtitle: "{_.event}"
+      image: false

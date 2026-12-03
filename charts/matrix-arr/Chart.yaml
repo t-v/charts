@@ -1,0 +1,70 @@
+apiVersion: v2
+name: matrix-arr
+description: |
+  matrix-arr - turns *arr Webhook events into rich Matrix messages.
+
+  The *arr apps ship two notification agents that matter here: a NATIVE
+  Discord agent, which builds a full embed (accent bar, poster thumbnail,
+  a labelled field list), and a generic Apprise/webhook agent, which emits
+  exactly two strings - a title and a body. Matrix was stuck on the
+  second one, which is why a *arr room ends up reading like a log file
+  next to Discord's rich embeds, even with Apprise already configured for
+  Matrix HTML.
+
+  The *arr Webhook agent instead POSTs the entire event as JSON - series,
+  episodes, release, quality, indexer, images[].remoteUrl. This service
+  consumes that and renders Matrix HTML from a field list held in
+  values.yaml, with the poster mirrored into the homeserver's own media
+  repo (Matrix <img> only accepts mxc:// URIs - a remote artwork URL
+  renders as nothing at all, no broken-image icon, no error).
+
+  The program is first-party code in files/matrix_arr.py, delivered by
+  ConfigMap and run on a stock python image. It is deliberately
+  STDLIB-ONLY: no PyYAML (hence the JSON config), no requests, no
+  Pillow - a pod that reaches PyPI on every start would put a
+  third-party outage between a download client and a notification.
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+type: application
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - matrix
+  - sonarr
+  - radarr
+  - lidarr
+  - arr
+  - notifications
+
+home: https://github.com/t-v/charts
+sources:
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No icon: matrix.png on dashboard-icons represents Matrix generally, not
+# this specific first-party bridge.
+
+annotations:
+  artifacthub.io/category: monitoring-logging
+  # First-party code, no upstream project. Matches this repo's own license.
+  artifacthub.io/license: MIT
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

@@ -1,0 +1,43 @@
+suite: matrix-arr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "3.13-alpine"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/library/python:3.13-alpine
+
+  - it: runs matrix_arr.py with python3 -u
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: ["python3", "-u", "/app/matrix_arr.py"]
+
+  - it: probes /healthz rather than a webhook path that needs credentials
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: mounts the app ConfigMap read-only
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: app
+            mountPath: /app
+            readOnly: true

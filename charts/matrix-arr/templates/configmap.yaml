@@ -1,0 +1,24 @@
+{{/*
+  Hand-written rather than common.configmaps, for two reasons:
+
+  1. The program is a real .py FILE under files/, not a string pasted into
+     values.yaml. A thousand-line inline string is not reviewable in a diff,
+     gets no syntax highlighting, and cannot be run locally. common.configmaps
+     only takes literal `data`, so .Files.Get has to happen here.
+
+  2. The config is rendered to JSON. The pod runs a stock python image with no
+     PyYAML, so values.yaml stays readable YAML for humans and toPrettyJson
+     converts it for the stdlib json module. Pretty rather than compact so a
+     routing-change diff stays legible.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-app
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  config.json: |
+{{ .Values.appConfig | toPrettyJson | indent 4 }}
+  matrix_arr.py: |
+{{ .Files.Get "files/matrix_arr.py" | indent 4 }}

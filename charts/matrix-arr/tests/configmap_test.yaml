@@ -1,0 +1,17 @@
+suite: matrix-arr configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders config.json and the matrix_arr.py source into one ConfigMap
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-matrix-arr-app
+      - matchRegex:
+          path: data["matrix_arr.py"]
+          pattern: "^#!/usr/bin/env python3"
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"events":'
