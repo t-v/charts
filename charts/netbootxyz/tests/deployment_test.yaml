@@ -1,0 +1,55 @@
+suite: netbootxyz deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:a3af92f8447d4df33e7d18607c968db792a6b2da0db9c2255ceb7f45e01897bd"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/netbootxyz/netbootxyz:latest@sha256:a3af92f8447d4df33e7d18607c968db792a6b2da0db9c2255ceb7f45e01897bd
+
+  - it: exposes http, tftp and assets ports from services.main
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 3000
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: tftp
+            containerPort: 69
+            protocol: UDP
+
+  - it: skips the seed-menu initContainer when customMenu is disabled
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: runs the seed-menu initContainer when customMenu is enabled
+    set:
+      customMenu:
+        enabled: true
+        host: "10.0.0.1"
+      volumes:
+        - name: assets
+          emptyDir: {}
+        - name: menu-src
+          configMap:
+            name: netbootxyz-menu
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: seed-menu

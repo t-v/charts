@@ -1,0 +1,11 @@
+{{- if .Values.customMenu.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-menu
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  menu.ipxe: |
+{{ tpl .Values.customMenu.content . | indent 4 }}
+{{- end }}

@@ -1,0 +1,271 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for netbootxyz.
+# This is a YAML-formatted file.
+# Docs: https://netboot.xyz/docs/docker/
+
+# -- The netboot.xyz image. See https://github.com/netbootxyz/netboot.xyz/pkgs/container/netbootxyz.
+image:
+  repository: ghcr.io/netbootxyz/netbootxyz
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Only one instance may own the /config volume and a fixed LoadBalancer
+# IP if one is used.
+strategyType: Recreate
+replicaCount: 1
+
+# -- netboot.xyz needs fixed, well-known ports (TFTP 69/udp is not
+# proxyable through a typical HTTP(S) gateway), so a consuming GitOps
+# repo typically gives this its own LoadBalancer address (e.g. via
+# MetalLB) rather than routing it through an ingress/gateway.
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      # Web configuration interface (WEB_APP_PORT).
+      - name: http
+        port: 3000
+        targetPort: 3000
+        protocol: TCP
+      # TFTP, this is the address to hand out as next-server/tftp-server in DHCP.
+      - name: tftp
+        port: 69
+        targetPort: 69
+        protocol: UDP
+      # nginx serving the mirrored boot assets (NGINX_PORT).
+      - name: assets
+        port: 80
+        targetPort: 80
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: netboot.xyz's configuration UI has NO authentication of its
+# own - it will happily let anyone edit boot menus and download images.
+# A consuming GitOps repo exposing this publicly should gate the route
+# behind its own auth proxy.
+#
+# This route only ever covers the web config UI port. The actual netboot
+# service (TFTP and the asset HTTP server) cannot go through an HTTP(S)
+# gateway/ingress at all - a PXE ROM cannot follow a redirect or log in
+# to an auth proxy - and stays reachable only via the Service's own
+# address.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Personalised boot menu, rendered into a ConfigMap and copied onto
+# the assets share by the seed-menu initContainer below, into a
+# directory nginx already serves on port 80.
+#
+# It is deliberately NOT written into /config/menus. netboot.xyz
+# re-downloads that entire directory whenever the menu release changes,
+# so anything placed there is silently reverted on the next refresh. The
+# assets share is the chart's own volume instead.
+#
+# Disabled by default. `content` below is a GENERIC example using the
+# placeholder `host` value - a consuming GitOps repo should set
+# `customMenu.host` to its own Service address (the MetalLB IP or
+# similar clients fetch the menu from during PXE, before any DNS search
+# domain is reliable) and replace `content` with its own menu.
+customMenu:
+  enabled: false
+  host: "0.0.0.0"
+  content: |
+    #!ipxe
+    # ---------------------------------------------------------------------------
+    # Example personalised netboot menu.
+    # ---------------------------------------------------------------------------
+
+    :start
+    isset ${arch} && goto skip_arch_detect ||
+    cpuid --ext 29 && set arch x86_64 || set arch i386
+    iseq ${buildarch} arm64 && set arch arm64 ||
+    :skip_arch_detect
+    isset ${ip} || dhcp
+
+    # FIX: Point netboot_host to your local server/cluster IP
+    set netboot_host {{ .Values.customMenu.host }}
+
+    # Bypass local TFTP for configuration files and pull boot.cfg from
+    # netboot.xyz's own stable public HTTP endpoint instead.
+    isset ${boot_domain} || set boot_domain boot.netboot.xyz
+    chain --autofree http://${boot_domain}/boot.cfg ||
+
+    :main_menu
+    clear menu
+    menu Boot Menu
+    item --gap
+    item nbxyz    netboot.xyz - full menu
+    item shell    iPXE shell
+    item local    Boot from local disk
+    item --gap
+
+    choose target || goto main_menu
+    goto ${target} ||
+    goto main_menu
+
+    :nbxyz
+    chain http://${boot_domain}/menu.ipxe || goto failed
+    goto main_menu
+
+    :shell
+    echo Type 'exit' to return to the menu.
+    shell
+    goto main_menu
+
+    :local
+    echo Booting from local disk ...
+    exit 1
+
+    :failed
+    echo
+    echo Boot failed. Press any key to return to the menu.
+    prompt
+    goto main_menu
+
+env:
+  # -- PUID/PGID deliberately LEFT UNSET so the image keeps its own uid
+  # 1000. Forcing it to match an NFS squash UID (for example) "fixes"
+  # TFTP and then breaks nginx, which has its own baked-in uids for
+  # /var/lib/nginx and /run/nginx - see the note on the config volume
+  # below for why the real fix is to keep /config off NFS entirely.
+  - name: TZ
+    value: "UTC"
+  # Port the web configuration interface listens on, must match
+  # services.main.ports[http].
+  - name: WEB_APP_PORT
+    value: "3000"
+  # Port nginx serves /assets on, must match services.main.ports[assets].
+  - name: NGINX_PORT
+    value: "80"
+  # -- REQUIRED if TFTP is published through a LoadBalancer/NAT that
+  # only forwards a single port. dnsmasq normally answers a read request
+  # from a fresh random high port, which works on a flat LAN but breaks
+  # behind anything that only forwards 69/udp - every transfer dies
+  # after the initial handshake. --tftp-single-port keeps the whole
+  # exchange on port 69.
+  - name: TFTPD_OPTS
+    value: "--tftp-single-port"
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 5
+
+# -- Mirrored bootable assets (live CDs and other files). Empty by
+# default - a consuming GitOps repo mounts its own assets share here
+# through its own values override.
+volumes: []
+volumeMounts: []
+
+# -- Copies the rendered menu onto the assets share before netboot.xyz
+# starts. Runs on every start and overwrites unconditionally, so the
+# ConfigMap stays authoritative. Uses the app image rather than pulling
+# a second one.
+#
+# WARNING: do not mount the menu ConfigMap directly into the assets
+# share (e.g. at /assets/sin) instead of using this copy step. A nested
+# bind mount of a ConfigMap inside a network share can silently rot: the
+# container-side bind is created once by the container runtime at
+# container start, while the node-side mount is reconciled independently
+# - a share remount can leave the container serving a directory nothing
+# repopulates, with no error anywhere.
+#
+# WARNING: gated on customMenu.enabled - the menu-src volume only
+# exists (see `volumes` above) once that ConfigMap is rendered, so this
+# initContainer must not run without it. A consuming GitOps repo that
+# mounts its own `assets`/`menu-src` volumes still needs to add its own
+# equivalent entry here (initContainers is NOT auto-populated from
+# customMenu by this chart beyond this one default entry).
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: seed-menu
+    enabled: '{{ .Values.customMenu.enabled }}'
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    imagePullPolicy: '{{ .Values.image.pullPolicy }}'
+    command: ["sh", "-c"]
+    args:
+      - |
+        set -eu
+        mkdir -p /assets/sin
+        cp /menu-src/menu.ipxe /assets/sin/menu.ipxe
+        echo "seeded menu:"
+        ls -l /assets/sin/menu.ipxe
+    volumeMounts:
+      - name: assets
+        mountPath: /assets
+      - name: menu-src
+        mountPath: /menu-src
+        readOnly: true
+
+# -- Rolls the pod whenever the menu changes, so the initContainer
+# re-copies it. Without this a menu edit updates the ConfigMap, a GitOps
+# tool reports Synced, and the share keeps serving the previous menu
+# until something else restarts the pod.
+podAnnotations:
+  checksum/menu: '{{ toYaml .Values.customMenu | sha256sum }}'
+
+# -- Config volume (boot menu files and web application config).
+# Disabled by default - a consuming GitOps repo should promote this to
+# real persistent storage through its own values override.
+#
+# WARNING: a block-device-backed storage class (Longhorn or similar) is
+# strongly preferred over an NFS export that squashes ownership. dnsmasq
+# serves TFTP with --tftp-secure, which only hands out files owned by
+# the uid it runs as - an export that squashes every file to a different
+# uid and refuses chown makes every TFTP read request fail with
+# "Permission denied", which looks like a network fault (the handshake
+# completes, then the transfer times out) rather than a filesystem one.
+# Nothing here is precious: netboot.xyz re-downloads menus/ and
+# regenerates its own endpoint list on every start.
+persistence:
+  enabled: false
+
+serviceAccount:
+  create: true
+  automount: true
+
+resources:
+  requests:
+    memory: 128Mi
+    cpu: 50m
+  limits:
+    memory: 512Mi
+
+# -- Must stay disabled: single writer on /config and typically a single
+# fixed LoadBalancer IP.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}

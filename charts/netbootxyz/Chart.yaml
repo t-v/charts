@@ -1,0 +1,46 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: netbootxyz
+description: Network boot (PXE/iPXE/TFTP) server for OS installers, with a customizable boot menu
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - netbootxyz
+  - pxe
+  - ipxe
+  - tftp
+  - network-boot
+
+home: https://netboot.xyz/
+sources:
+  - https://github.com/netbootxyz/netboot.xyz
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/netbootxyz/icon.png
+
+annotations:
+  artifacthub.io/category: networking
+  artifacthub.io/license: Apache-2.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"
