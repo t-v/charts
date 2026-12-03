@@ -182,6 +182,12 @@ env:
 # because the two exchange filesystem paths rather than file contents. A
 # consuming GitOps repo adding real library/downloads volumes above must add
 # matching mounts here too.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 extraContainers:
   - name: engine
     # Declared in extraImages.engine above so the image updater digest-pins
