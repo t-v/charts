@@ -1,0 +1,632 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "description": "Must stay disabled: see replicaCount above.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "dependencies": {
+      "description": "🚨 THE REASON A REAL DEPLOYMENT OF THIS CHART ONCE SPENT 21 DAYS DOING\nNOTHING.\n\nfetcharr validates every configured instance at startup - Main.setupRadarr\n-\u003e RadarrV3API.valid -\u003e AbstractArrAPI.get - and an unreachable one throws\nout of main. It does not retry, and it never reaches its scheduling loop.\n\nBoth observed crashes in that incident landed exactly while the cluster\nwas rolling the *arr apps, which is the one moment they are guaranteed to\nrefuse connections. Nothing about the network was wrong: measured from\ninside the pod afterwards, every *arr answered `GET /ping` with HTTP 200\nin single-digit milliseconds, and running the jar by hand in the same\ncontainer completed a full pass.\n\nThese waits remove the race. They fail OPEN by design (see\ncommon.dependencyWaits) - a dependency that never arrives delays startup\nrather than converting a crash into a permanent Init hang.\n\n⚠️ Waiting is necessary but NOT sufficient. The wait only covers startup; a\n*arr that disappears a second later still kills main. `livenessProbe`\nbelow is the other half, and the two are a pair.\n\nEmpty by default - a consuming GitOps repo lists one entry per\nconfigured instance (host/port of the in-cluster Service) through its own\nvalues override, matching the instances it adds under `env` below.",
+      "items": {
+        "required": []
+      },
+      "title": "dependencies",
+      "type": "array"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "envFrom": {
+      "description": "API keys. The upstream app reads one `\u003cAPP\u003e_\u003cN\u003e_API_KEY` env var per\nconfigured instance - pass them in through a Secret, never inline in\nvalues, and never committed to a public values file. Empty by default; a\nconsuming GitOps repo supplies a real `envFrom` through its own values\noverride.\n\nNOTE: envFrom entries are passed through verbatim - always use the full\nSecret name, since this chart does not prefix it with the release name.",
+      "items": {
+        "required": []
+      },
+      "title": "envFrom",
+      "type": "array"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-* initContainers rendered from `dependencies:`\nbelow. The library default is only a floor; declaring it here is what\nmakes it tracked.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The fetcharr image. See https://github.com/egg82/fetcharr/pkgs/container/fetcharr.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/egg82/fetcharr",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "🚨 TWO WRONG EXPLANATIONS LIVED HERE BEFORE THE CURRENT, MEASURED ONE.\n\nWhat was observed on a real deployment: fetcharr logged 63 lines, all\nwithin about 40 seconds, ending in `Exception in thread \"main\" ...\nConnectException`, and 21 days later the pod was STILL Running, 1/1\nReady, Restart Count 0, with no further output and the GitOps tooling\ngreen throughout.\n\n❌ \"A crashed process is caught by the container restart policy.\" No -\n   nothing ever terminated, so the policy had nothing to act on.\n❌ \"The JVM died and a shell wrapper outlived it.\" Also no, and this is\n   the one that matters, because it is what a naive process-existence\n   probe would be built on. Checked in the live container:\n\n     pid=1   comm=bash   bash /app/start.sh\n     pid=15  comm=java   java -jar /app/fetcharr.jar     \u003c- STILL RUNNING\n     /proc/15/task -\u003e 31 threads, main (tid 15) state S\n\n✅ What actually happens: `main` throws, but the JVM does NOT exit,\n   because Unirest's thread pool (\"Thread pool size set to 16\") is\n   non-daemon and keeps it alive. The process lives on with no scheduling\n   loop - brain-dead rather than dead.\n\nThat is why a process-existence probe CANNOT work here: `java` is\npresent the whole time. Probing for it would report healthy for as long\nas the pod runs while the app does nothing - the exact failure a probe\nexists to catch.\n\n⚠️ This is a CLASS of fault. Any JVM worker that throws out of main while\na non-daemon pool keeps the process up looks perfect to Kubernetes: pod\nReady, no restarts, GitOps tooling green, and no further logs - which\nreads as \"quiet\", not \"dead\".\n\nSo probe for WORK, not for life. fetcharr appends to\n/app/logs/fetcharr-latest.log on startup and again at every run, so a log\nfile that has stopped moving is the only honest signal available in a\ncontainer with no port to probe.\n\n⚠️ The threshold MUST exceed SEARCH_INTERVAL below, or a perfectly\nhealthy fetcharr sleeping between runs gets restarted. The 240-minute\ndefault gives a full interval of headroom over the 3-hour default\nSEARCH_INTERVAL; raising SEARCH_INTERVAL means raising this too.\nDetection is therefore slow by construction - but slow beats never, and\n`dependencies:` above is what makes it rare in the first place.",
+      "properties": {
+        "exec": {
+          "properties": {
+            "command": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "command",
+              "type": "array"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "title": "exec",
+          "type": "object"
+        },
+        "failureThreshold": {
+          "default": 3,
+          "description": "3 x 300s on top of the 240m window - deliberately unhurried. The\ncondition being detected is permanent, so there is nothing to gain by\nreacting fast and a restart loop to lose by reacting early.",
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "initialDelaySeconds": {
+          "default": 120,
+          "description": "The log is written within seconds of start, so this only has to clear\nthe dependency waits plus JVM boot (~20s to \"Starting..\").",
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 300,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exec",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Config storage. Disabled by default - a consuming GitOps repo should\npromote this to real persistent storage through its own values override.\n\nSee `persistence` in the `common` library chart's values for the full\nshape (`nfs:`, `backup:`, `mountPath:`).",
+      "properties": {
+        "config": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/app/config",
+              "title": "mountPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "mountPath"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Container-level podSecurityContext override.",
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "description": "Readiness probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "description": "Headless CLI container: one worker loop, no web UI, no leader election.\nTwo replicas would just double every search against the same *arr\ninstances.",
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "description": "Fetcharr is a JVM app. It sizes its heap from the container memory\nlimit when one is set (MAX_RAM only applies when there is no limit), so\nthe limit needs real headroom above the heap - trimming it to observed\nRSS is how you get an OOMKill loop. Idle between runs, brief CPU spike\nduring a search cycle. Deliberately NO cpu limit: CFS throttling would\nstretch those spikes out.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "1Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "10m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "448Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "description": "No Service and no ingress: fetcharr exposes no listening port at all.\nObserve it with `kubectl logs deploy/fetcharr`.",
+      "required": [],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/app/cache",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "cache",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/app/logs",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "logs",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "Volumes configuration.\n\nOnly the config directory is meant to be persisted - see `persistence`\nbelow. Cache and logs default to emptyDir: the cache is disposable by\ndefinition (losing it just means a few more API calls) and container\nlogs go to stdout, so writing them to a PV as well is pure overhead.",
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "emptyDir": {
+                "required": [],
+                "title": "emptyDir",
+                "type": "object"
+              },
+              "name": {
+                "default": "cache",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "emptyDir"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "emptyDir": {
+                "required": [],
+                "title": "emptyDir",
+                "type": "object"
+              },
+              "name": {
+                "default": "logs",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "emptyDir"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "dependencies",
+    "replicaCount",
+    "strategyType",
+    "services",
+    "ingress",
+    "livenessProbe",
+    "envFrom",
+    "volumes",
+    "volumeMounts",
+    "persistence",
+    "serviceAccount",
+    "resources",
+    "autoscaling"
+  ],
+  "type": "object"
+}

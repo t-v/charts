@@ -1,0 +1,73 @@
+suite: fetcharr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy with 1 replica
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "2.2.1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/egg82/fetcharr:2.2.1
+
+  - it: has no listening port and no probes other than the log-freshness liveness check
+    asserts:
+      - isNullOrEmpty:
+          path: spec.template.spec.containers[0].ports
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command[2]
+          value: 'test -n "$(find /app/logs/fetcharr-latest.log -mmin -240 2>/dev/null)"'
+
+  - it: renders a wait-for initContainer per configured dependency
+    set:
+      dependencies:
+        - name: radarr
+          host: radarr.radarr.svc.cluster.local
+          port: 7878
+        - name: sonarr
+          host: sonarr.sonarr.svc.cluster.local
+          port: 8989
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: wait-for-radarr
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: wait-for-sonarr
+
+  - it: mounts the config volume when persistence is enabled
+    set:
+      persistence:
+        config:
+          enabled: true
+          mountPath: "/app/config"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: "/app/config"
+
+  - it: mounts the disposable cache and logs emptyDir volumes by default
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cache
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: logs
+            emptyDir: {}

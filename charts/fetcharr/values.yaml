@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for fetcharr.
+# This is a YAML-formatted file.
+#
+# Successor to the now-defunct Huntarr (pulled after a credential-leak
+# incident). Periodically forces Radarr/Sonarr/Lidarr/Readarr to search for
+# missing or below-cutoff media, which the *arr apps' own RSS-driven
+# scanning misses whenever an indexer has no usable feed.
+#
+# Upstream: https://github.com/egg82/fetcharr
+
+# -- The fetcharr image. See https://github.com/egg82/fetcharr/pkgs/container/fetcharr.
+image:
+  repository: ghcr.io/egg82/fetcharr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # busybox for the wait-for-* initContainers rendered from `dependencies:`
+  # below. The library default is only a floor; declaring it here is what
+  # makes it tracked.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# 🚨 THE REASON A REAL DEPLOYMENT OF THIS CHART ONCE SPENT 21 DAYS DOING
+# NOTHING.
+#
+# fetcharr validates every configured instance at startup - Main.setupRadarr
+# -> RadarrV3API.valid -> AbstractArrAPI.get - and an unreachable one throws
+# out of main. It does not retry, and it never reaches its scheduling loop.
+#
+# Both observed crashes in that incident landed exactly while the cluster
+# was rolling the *arr apps, which is the one moment they are guaranteed to
+# refuse connections. Nothing about the network was wrong: measured from
+# inside the pod afterwards, every *arr answered `GET /ping` with HTTP 200
+# in single-digit milliseconds, and running the jar by hand in the same
+# container completed a full pass.
+#
+# These waits remove the race. They fail OPEN by design (see
+# common.dependencyWaits) - a dependency that never arrives delays startup
+# rather than converting a crash into a permanent Init hang.
+#
+# ⚠️ Waiting is necessary but NOT sufficient. The wait only covers startup; a
+# *arr that disappears a second later still kills main. `livenessProbe`
+# below is the other half, and the two are a pair.
+#
+# -- Empty by default - a consuming GitOps repo lists one entry per
+# configured instance (host/port of the in-cluster Service) through its own
+# values override, matching the instances it adds under `env` below.
+dependencies: []
+
+# Headless CLI container: one worker loop, no web UI, no leader election.
+# Two replicas would just double every search against the same *arr
+# instances.
+replicaCount: 1
+strategyType: Recreate
+
+# No Service and no ingress: fetcharr exposes no listening port at all.
+# Observe it with `kubectl logs deploy/fetcharr`.
+services: {}
+ingress:
+  enabled: false
+
+# 🚨 TWO WRONG EXPLANATIONS LIVED HERE BEFORE THE CURRENT, MEASURED ONE.
+#
+# What was observed on a real deployment: fetcharr logged 63 lines, all
+# within about 40 seconds, ending in `Exception in thread "main" ...
+# ConnectException`, and 21 days later the pod was STILL Running, 1/1
+# Ready, Restart Count 0, with no further output and the GitOps tooling
+# green throughout.
+#
+# ❌ "A crashed process is caught by the container restart policy." No -
+#    nothing ever terminated, so the policy had nothing to act on.
+# ❌ "The JVM died and a shell wrapper outlived it." Also no, and this is
+#    the one that matters, because it is what a naive process-existence
+#    probe would be built on. Checked in the live container:
+#
+#      pid=1   comm=bash   bash /app/start.sh
+#      pid=15  comm=java   java -jar /app/fetcharr.jar     <- STILL RUNNING
+#      /proc/15/task -> 31 threads, main (tid 15) state S
+#
+# ✅ What actually happens: `main` throws, but the JVM does NOT exit,
+#    because Unirest's thread pool ("Thread pool size set to 16") is
+#    non-daemon and keeps it alive. The process lives on with no scheduling
+#    loop - brain-dead rather than dead.
+#
+# That is why a process-existence probe CANNOT work here: `java` is
+# present the whole time. Probing for it would report healthy for as long
+# as the pod runs while the app does nothing - the exact failure a probe
+# exists to catch.
+#
+# ⚠️ This is a CLASS of fault. Any JVM worker that throws out of main while
+# a non-daemon pool keeps the process up looks perfect to Kubernetes: pod
+# Ready, no restarts, GitOps tooling green, and no further logs - which
+# reads as "quiet", not "dead".
+#
+# So probe for WORK, not for life. fetcharr appends to
+# /app/logs/fetcharr-latest.log on startup and again at every run, so a log
+# file that has stopped moving is the only honest signal available in a
+# container with no port to probe.
+#
+# ⚠️ The threshold MUST exceed SEARCH_INTERVAL below, or a perfectly
+# healthy fetcharr sleeping between runs gets restarted. The 240-minute
+# default gives a full interval of headroom over the 3-hour default
+# SEARCH_INTERVAL; raising SEARCH_INTERVAL means raising this too.
+# Detection is therefore slow by construction - but slow beats never, and
+# `dependencies:` above is what makes it rare in the first place.
+livenessProbe:
+  exec:
+    command:
+      - /bin/sh
+      - -c
+      - 'test -n "$(find /app/logs/fetcharr-latest.log -mmin -240 2>/dev/null)"'
+  # The log is written within seconds of start, so this only has to clear
+  # the dependency waits plus JVM boot (~20s to "Starting..").
+  initialDelaySeconds: 120
+  periodSeconds: 300
+  timeoutSeconds: 10
+  # 3 x 300s on top of the 240m window - deliberately unhurried. The
+  # condition being detected is permanent, so there is nothing to gain by
+  # reacting fast and a restart loop to lose by reacting early.
+  failureThreshold: 3
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: LOG_MODE
+    value: info
+  # Search behaviour. SEARCH_AMOUNT is per *arr instance per run - keep it
+  # modest, since each item is a real indexer query and hammering them is a
+  # good way to get rate-limited or banned.
+  - name: SEARCH_AMOUNT
+    value: "5"
+  - name: SEARCH_INTERVAL
+    value: "3hours"
+  - name: MONITORED_ONLY
+    value: "true"
+  - name: USE_CUTOFF
+    value: "true"
+
+# -- API keys. The upstream app reads one `<APP>_<N>_API_KEY` env var per
+# configured instance - pass them in through a Secret, never inline in
+# values, and never committed to a public values file. Empty by default; a
+# consuming GitOps repo supplies a real `envFrom` through its own values
+# override.
+#
+# NOTE: envFrom entries are passed through verbatim - always use the full
+# Secret name, since this chart does not prefix it with the release name.
+envFrom: []
+
+# Volumes configuration.
+#
+# Only the config directory is meant to be persisted - see `persistence`
+# below. Cache and logs default to emptyDir: the cache is disposable by
+# definition (losing it just means a few more API calls) and container
+# logs go to stdout, so writing them to a PV as well is pure overhead.
+volumes:
+  - name: cache
+    emptyDir: {}
+  - name: logs
+    emptyDir: {}
+volumeMounts:
+  - name: cache
+    mountPath: "/app/cache"
+  - name: logs
+    mountPath: "/app/logs"
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/app/config"
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Fetcharr is a JVM app. It sizes its heap from the container memory
+# limit when one is set (MAX_RAM only applies when there is no limit), so
+# the limit needs real headroom above the heap - trimming it to observed
+# RSS is how you get an OOMKill loop. Idle between runs, brief CPU spike
+# during a search cycle. Deliberately NO cpu limit: CFS throttling would
+# stretch those spikes out.
+resources:
+  requests:
+    cpu: 10m
+    memory: 448Mi
+  limits:
+    memory: 1Gi
+
+# Must stay disabled: see replicaCount above.
+autoscaling:
+  enabled: false
