@@ -78,6 +78,9 @@ Kubernetes: `>=1.23.0-0`
 | initContainers[1].volumeMounts[1].mountPath | string | `"/seed"` |  |
 | initContainers[1].volumeMounts[1].name | string | `"plugin-seed"` |  |
 | initContainers[1].volumeMounts[1].readOnly | bool | `true` |  |
+| initContainers[1].volumeMounts[2].mountPath | string | `"/seed-secrets"` |  |
+| initContainers[1].volumeMounts[2].name | string | `"plugin-seed-secrets"` |  |
+| initContainers[1].volumeMounts[2].readOnly | bool | `true` |  |
 | initContainers[2].args[0] | string | ``"set -eu\nmkdir -p /config/config\ncp /branding-src/branding.xml /config/config/branding.xml\necho \"branding.xml written: $(wc -c < /config/config/branding.xml) bytes\"\n\n# Dereference the ConfigMap symlinks into real files - see the\n# volumes section for why. cp without -d follows them, which is\n# what is wanted here: the destination must contain the image\n# data itself, not a link. `|| true`: an empty web-assets\n# ConfigMap (no branding configured) is not an error.\ncp -L /web-assets-src/* /web-assets/ 2>/dev/null || true\necho \"web assets materialised:\"\nls -l /web-assets/ 2>/dev/null || true\n\n# --- Moonfin icons -------------------------------------------------\n#\n# The Moonfin web app is served by the Moonbase plugin FROM THE\n# VOLUME, not from the image, so its icons cannot be mounted the\n# way the Jellyfin ones are - they have to be written into the\n# plugin's own directory. Moonfin's manifest.json references them\n# by relative path, so the filenames are fixed and the\n# destination is not ours to choose.\n#\n# WARNING: Globbed on Moonbase_* rather than a pinned version. The\n# directory carries the plugin version (Moonbase_2.2.0.0), so a\n# pinned path would quietly stop matching after any plugin update\n# and the icons would revert with nothing in any log.\n#\n# WARNING: Re-copied on EVERY start, deliberately. A plugin update\n# installs a fresh frontend/ and takes the stock icons with it;\n# this restores them at the next restart.\n#\n# Absence is NOT an error, on either side: Moonbase may\n# legitimately not be installed, and moonfinIcons.data is empty by\n# default. Failing here would crash-loop the whole server over a\n# missing PWA icon.\nfor FE in /config/plugins/Moonbase_*/frontend; do\n    [ -d \"$FE\" ] || continue\n    [ -e /moonfin-icons/favicon.png ] || continue\n    mkdir -p \"$FE/icons\"\n    cp -L /moonfin-icons/favicon.png \"$FE/favicon.png\"\n    for I in Icon-192 Icon-512 Icon-maskable-192 Icon-maskable-512; do\n        [ -e \"/moonfin-icons/$I.png\" ] || continue\n        cp -L \"/moonfin-icons/$I.png\" \"$FE/icons/$I.png\"\n    done\n    echo \"moonfin icons written to $FE\"\ndone\n"`` |  |
 | initContainers[2].command[0] | string | `"sh"` |  |
 | initContainers[2].command[1] | string | `"-c"` |  |
@@ -241,4 +244,6 @@ Kubernetes: `>=1.23.0-0`
 | volumes[7].name | string | `"moonfin-icons"` |  |
 | volumes[8].configMap.name | string | `"jellyfin-plugin-configs"` |  |
 | volumes[8].name | string | `"plugin-seed"` |  |
+| volumes[9].name | string | `"plugin-seed-secrets"` |  |
+| volumes[9].secret.secretName | string | `"jellyfin-plugin-secrets"` |  |
 | webAssets.data | object | `{}` |  |

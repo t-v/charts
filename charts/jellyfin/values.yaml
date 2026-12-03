@@ -227,6 +227,14 @@ volumes:
   - name: plugin-seed
     configMap:
       name: jellyfin-plugin-configs
+  # Credentials seed-plugin-configs interpolates into plugin config
+  # __NAME__ placeholders, keyed by Secret key name. Disabled by default
+  # (references a Secret a consuming GitOps repo must provision - no
+  # Secret of this chart's own invention, per repo convention that charts
+  # never render Secrets).
+  - name: plugin-seed-secrets
+    secret:
+      secretName: jellyfin-plugin-secrets
 
 # @schema
 # items:
@@ -619,6 +627,9 @@ initContainers:
         mountPath: /config
       - name: plugin-seed
         mountPath: /seed
+        readOnly: true
+      - name: plugin-seed-secrets
+        mountPath: /seed-secrets
         readOnly: true
   # SIN branding. Unlike the two plugin seeders above, this one
   # overwrites on EVERY start - git is authoritative for branding.xml, so
