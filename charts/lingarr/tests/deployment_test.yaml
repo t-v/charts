@@ -1,0 +1,33 @@
+suite: lingarr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:c448e581e0970525f6b29aad7db9e9389efe99d30e08b91498fddac68e831261"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/lingarr-translate/lingarr:latest@sha256:c448e581e0970525f6b29aad7db9e9389efe99d30e08b91498fddac68e831261
+
+  - it: exposes the http port from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9876
+
+  - it: pulls config from the envFrom ConfigMap reference
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            configMapRef:
+              name: lingarr-config

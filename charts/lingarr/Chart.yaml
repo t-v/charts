@@ -1,0 +1,48 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: lingarr
+description: Automated subtitle translation for Sonarr and Radarr libraries
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - lingarr
+  - subtitles
+  - translation
+  - sonarr
+  - radarr
+  - arr
+
+home: https://github.com/lingarr-translate/lingarr
+sources:
+  - https://github.com/lingarr-translate/lingarr
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/lingarr/icon.png
+
+# No artifacthub.io/category: the fixed category list has no clean fit for
+# a subtitle translator - see the same note on the bazarr chart.
+annotations:
+  artifacthub.io/license: AGPL-3.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

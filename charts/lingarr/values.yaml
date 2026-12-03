@@ -1,0 +1,137 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for lingarr.
+# This is a YAML-formatted file.
+#
+# Lingarr translates subtitle files to a target language, with support for
+# multiple translation backends including a self-hosted LibreTranslate
+# instance.
+
+# -- The Lingarr image. See https://github.com/lingarr-translate/lingarr/pkgs/container/lingarr.
+image:
+  repository: ghcr.io/lingarr-translate/lingarr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 9876
+        protocol: TCP
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own media shares here through its own values override, to
+# match whatever paths Sonarr/Radarr themselves use (Lingarr needs the
+# SAME paths they do to find the files their API calls reference).
+volumes: []
+
+# -- Mount points matching `volumes` above.
+volumeMounts: []
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: Lingarr has no authentication of its own and holds API keys for
+# Sonarr, Radarr and the translation backend in its settings UI. A
+# consuming GitOps repo exposing this publicly should gate the route
+# behind its own auth proxy.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- Application config. NOTE: common.configmaps names the rendered object
+# "<fullname>-<key>", so the key `config` below becomes the ConfigMap
+# `<release>-config`. DB_CONNECTION defaults to sqlite; a consuming GitOps
+# repo wires up its own translation backend and Sonarr/Radarr URLs through
+# its own values override.
+#
+# @schema
+# additionalProperties: true
+# @schema
+configMaps:
+  config:
+    data:
+      DB_CONNECTION: sqlite
+      MAX_CONCURRENT_JOBS: "1"
+      ASPNETCORE_URLS: "http://+:9876"
+
+# -- Secrets configuration. Empty by default - Sonarr/Radarr API keys are
+# sensitive and belong in a consuming GitOps repo's own SealedSecret (or
+# equivalent), referenced through `envFrom` below rather than declared
+# here.
+#
+# @schema
+# additionalProperties: true
+# @schema
+secrets: {}
+
+# -- Environment variables from ConfigMaps/Secrets. NOTE: envFrom names
+# are passed through verbatim - always use the full object name,
+# including the chart-name prefix (e.g. `<release>-config`).
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+envFrom:
+  - configMapRef:
+      name: lingarr-config
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override. Media shares stay in `volumes` above on purpose - promoting
+# them would pull terabytes of replaceable media into the backup set.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 192Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+readinessProbe:
+  httpGet:
+    path: /
+    port: http

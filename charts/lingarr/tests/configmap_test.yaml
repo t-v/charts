@@ -1,0 +1,14 @@
+suite: lingarr configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders the config ConfigMap with sqlite as the default connection
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-lingarr-config
+      - equal:
+          path: data.DB_CONNECTION
+          value: sqlite
