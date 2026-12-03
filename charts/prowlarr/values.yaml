@@ -1,0 +1,190 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for prowlarr.
+# This is a YAML-formatted file.
+
+# -- The Prowlarr image. See https://github.com/linuxserver/docker-prowlarr/pkgs/container/prowlarr.
+image:
+  repository: ghcr.io/linuxserver/prowlarr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 9696
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+  # -- WARNING: AUTHENTICATION. `External` is wired upstream to the SAME
+  # handler class as `None` (AddExternal -> NoAuthenticationHandler,
+  # returning AuthenticateResult.Success unconditionally). It reads NO
+  # header, performs no trusted-proxy check and grants no identity - it
+  # means "skip my own authentication, anything that reaches me is
+  # trusted", plus a hint to the UI to hide its login page.
+  #
+  # This is only safe behind an auth proxy that actually gates access on
+  # Prowlarr's behalf (ExtAuthz or similar) - a consuming GitOps repo using
+  # this must pair it with that proxy, changed together in both
+  # directions. Left at Prowlarr's own default (Forms) here; set to
+  # External only once that proxy exists.
+  #
+  # WHY THIS IS AN ENV VAR AND NOT A UI SETTING - the point of using it at
+  # all. ConfigFileProvider.AuthenticationMethod tries the env var FIRST
+  # and falls back to config.xml only when it is absent or unparseable, on
+  # every read, for the whole process lifetime. It is not a first-run seed
+  # and it is not written back. So unlike almost every other setting in
+  # this app, this one genuinely lives wherever it is declared: a restored
+  # config.xml with AuthenticationMethod=Forms cannot override it, and
+  # nobody can change it in the UI.
+  #
+  # WARNING: CASE-SENSITIVE, AND IT FAILS SILENTLY. The parse is the
+  # two-argument Enum.TryParse overload, which is `ignoreCase: false`.
+  # `external` does not parse, nothing is logged, and the value falls
+  # through to whatever config.xml holds - very likely Forms, giving two
+  # login prompts, or None, giving an open app. It must be exactly
+  # `External`.
+  #
+  # WARNING: NEVER set PROWLARR__AUTH__ENABLED. If that is truthy the
+  # provider FORCES Forms and persists it with SetValue, silently
+  # overriding this.
+  # - name: PROWLARR__AUTH__METHOD
+  #   value: "External"
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own media shares here through its own values override.
+volumes: []
+
+# -- Mount points matching `volumes` above.
+volumeMounts: []
+
+# -- Give startup/indexer recovery time before liveness can restart the
+# process. Prowlarr can briefly exceed 1 GiB while rebuilding its indexer
+# search work, and an aggressive liveness probe can then kill it during
+# that overloaded window.
+startupProbe:
+  httpGet:
+    path: /
+    port: http
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 30
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 6
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 6
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+# -- CloudNativePG Cluster configuration. Disabled by default - see
+# `common`'s own `_postgres.tpl` for the full shape. Official upstream
+# support: wiki.servarr.com/prowlarr/postgres-setup.
+#
+# WARNING: Enabling this makes Prowlarr start against an EMPTY Postgres
+# database - it does not migrate an existing SQLite config by itself.
+#
+# Prowlarr wants TWO databases: a main one (config/history) and a `-log`
+# one (log-level events). CNPG's bootstrap only ever creates one, so a
+# consuming GitOps repo should also set `postInitSQL` to create the
+# second, e.g.:
+#
+#   postgres:
+#     postInitSQL:
+#       - CREATE DATABASE "<name>-log" OWNER "<owner>"
+#       # REQUIRED BY UPSTREAM, NOT A HARDENING CHOICE TO REVERT. Prowlarr's
+#       # own docs: "In order for the Housekeeping task to run, this user
+#       # has to be a superuser, as it performs the vacuum task." - the one
+#       # upstream-mandated exception to every other app's CNPG role in
+#       # this repo being deliberately NOT a superuser.
+#       - ALTER ROLE "<owner>" WITH SUPERUSER
+#
+# NOT wired through `common.postgresEnv`: that helper emits a generic
+# HOST/PORT/NAME/USER/PASSWORD shape, but Prowlarr's own env vars are
+# three-segment (PROWLARR__POSTGRES__*) and need both database names,
+# which the helper has no concept of. A consuming GitOps repo must
+# hand-map `env` entries pointing at the `<fullname>-db-app` Secret
+# CloudNativePG generates:
+#
+#   env:
+#     - name: PROWLARR__POSTGRES__HOST
+#       valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: host}}
+#     - name: PROWLARR__POSTGRES__PORT
+#       valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: port}}
+#     - name: PROWLARR__POSTGRES__USER
+#       valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: username}}
+#     - name: PROWLARR__POSTGRES__PASSWORD
+#       valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: password}}
+#     - name: PROWLARR__POSTGRES__MAINDB
+#       value: "<name>"
+#     - name: PROWLARR__POSTGRES__LOGDB
+#       value: "<name>-log"
+postgres:
+  enabled: false
+  database: prowlarr
+  owner: prowlarr
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness. A search
+# fans out to every configured indexer at once and the responses are held
+# in memory, so the peak is nothing like the resting value.
+resources:
+  requests:
+    cpu: 350m
+    memory: 768Mi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
