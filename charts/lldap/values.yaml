@@ -1,0 +1,324 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for lldap.
+# This is a YAML-formatted file.
+#
+# LLDAP is a lightweight LDAP server for user management, with a web UI for
+# admins and self-service password changes for users. Two problems, one
+# service: a user directory that scales past one person editing a YAML
+# file by hand, and a page where a user who knows their password can
+# change it themselves - with no mail server required for that flow.
+
+# -- The LLDAP image. See https://github.com/lldap/lldap/pkgs/container/lldap.
+#
+# The digest matters more here than for most charts. A tag is a mutable
+# pointer that upstream can re-push at any time; a digest is
+# content-addressed and cannot. If a consuming GitOps repo's Argo CD Image
+# Updater commits `latest@sha256:...` back to its own values, every
+# version this directory has ever run becomes a revertible commit - a
+# meaningful safety net for an authentication component.
+image:
+  repository: ghcr.io/lldap/lldap
+  pullPolicy: IfNotPresent
+  tag: ""
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      # Web UI: user self-service and admin.
+      - name: http
+        port: 17170
+        targetPort: 17170
+        protocol: TCP
+      # LDAP. A consuming GitOps repo should keep this IN-CLUSTER ONLY -
+      # deliberately never routed through a gateway: LDAP is a plaintext
+      # bind, safe over the pod network and not safe anywhere else.
+      - name: ldap
+        port: 3890
+        targetPort: 3890
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: DO NOT PUT THIS BEHIND AN AUTH PROXY. If the deployment that
+# authenticates against this directory also protects this UI with the
+# SAME directory, it creates a circular dependency: a user whose password
+# is not working cannot sign in, so they cannot reach the page whose
+# entire purpose is changing that password. The same loop locks out the
+# admin during any LDAP outage - exactly when the directory UI is most
+# needed. LLDAP has its own session-based login and its own admin/user
+# separation, so the page is not unauthenticated - it simply
+# authenticates against itself.
+ingress:
+  enabled: false
+  hosts: []
+
+# ---------------------------------------------------------------------------
+# SMTP - deliberately NOT configured by default.
+# ---------------------------------------------------------------------------
+#
+# LLDAP has two distinct password flows and only ONE of them needs mail:
+#
+#   /user/<id>/password          logged-in self-service change   NO mail
+#   /reset-password/step1        "forgot password" email link    needs SMTP
+#
+# Leaving LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET unset/false means the
+# first flow is still fully usable with no mail server - an admin resets
+# a forgotten password in the UI and hands over a temporary one out of
+# band, and the user changes it themselves at the URL above. If the
+# second flow is wanted, a consuming GitOps repo sets the
+# LLDAP_SMTP_OPTIONS__* env vars and flips that one to "true" - nothing
+# else here has to change.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: LLDAP_HTTP_HOST
+    value: "0.0.0.0"
+  - name: LLDAP_HTTP_PORT
+    value: "17170"
+  - name: LLDAP_LDAP_HOST
+    value: "0.0.0.0"
+  - name: LLDAP_LDAP_PORT
+    value: "3890"
+  - name: LLDAP_DATABASE_URL
+    value: "sqlite:///data/users.db?mode=rwc"
+  - name: LLDAP_SMTP_OPTIONS__ENABLE_PASSWORD_RESET
+    value: "false"
+  - name: TZ
+    value: "UTC"
+  # Serve the front-end from the themed copy the seed-theme initContainer
+  # builds, instead of the read-only one baked into the image at
+  # /app/app. NOT in `lldap run --help`; it exists only in
+  # lldap_config.docker_template.toml as `assets_path`.
+  - name: LLDAP_ASSETS_PATH
+    value: "/web"
+
+# -- Everything below is environment-specific and has no safe default: the
+# base DN (changing it later rewrites every user/group DN in the
+# directory, so treat it as effectively permanent), the admin DN/email,
+# the public URL used to build password-reset links, and the
+# jwt_secret/key_seed/initial-admin-password trio (sealed as a Secret, not
+# plaintext - key_seed in particular derives the key that encrypts stored
+# passwords, so losing or changing it makes every existing password
+# unverifiable).
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+envFrom: []
+
+# -- SQLite on a persistent volume rather than a database operator cluster.
+# LLDAP is commonly the identity source of truth for everything else, so
+# every component between it and its data is a component that can lock
+# everyone out; SQLite is LLDAP's own default, runs in ~15 MiB, and
+# removes an entire extra operator and network hop from the auth path.
+#
+# Disabled by default - a consuming GitOps repo should promote this to
+# real persistent storage through its own values override.
+#
+# WARNING: `backup: true` is not optional once enabled. The directory is
+# not reconstructible from git: passwords are hashed with a server-side
+# key and users can change them without anything being written back to a
+# repo.
+persistence:
+  data:
+    enabled: false
+    mountPath: "/data"
+
+# --- Theming ---------------------------------------------------------------
+#
+# The front end is served from an emptyDir that seed-theme fills at every
+# pod start: the image's own /app/app, plus any branding assets a
+# consuming GitOps repo supplies through `theme.data` below.
+#
+# WHY A COPY AND NOT A DIRECT MOUNT OF A ConfigMap.
+#
+# Two independent reasons:
+#
+#   1. ConfigMap volumes are directories of SYMLINKS into a ..data/
+#      snapshot, and a static file handler that does not follow symlinks
+#      serves a tiny file containing only the link target string instead
+#      of the real content. `cp -L` dereferences into real files.
+#   2. A mounted ConfigMap REPLACES the directory it is mounted on.
+#      Mounting over static/ would delete bootstrap, the icon fonts and
+#      main.js; mounting a single file with subPath would pin that file
+#      forever and never see an upstream change. Appending to a fresh
+#      copy keeps upstream authoritative and puts custom rules last,
+#      which is exactly what the cascade needs.
+#
+# WARNING: theme.data takes already-base64-encoded file content directly
+# (a map of filename -> base64 string, built with e.g.
+# `cat logo.png | base64 -w0`) - a public chart cannot ship anyone's
+# branding, and a consuming GitOps repo's own values file has no way to
+# add a file to this chart's own files/ directory.
+theme:
+  enabled: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  data: {}
+
+#
+# WARNING: `volumes` is NOT tpl'd (unlike `initContainers`, which
+# explicitly is) - the `theme-src` ConfigMap name below is a LITERAL
+# matching the chart's own default release name (`<release>-theme`). A
+# consumer whose release name differs from the chart name must override
+# this entry to match, or the pod will reference a ConfigMap that does
+# not exist.
+volumes:
+  - name: theme-src
+    configMap:
+      name: lldap-theme
+  - name: web
+    emptyDir: {}
+volumeMounts:
+  - name: web
+    mountPath: /web
+    readOnly: true
+
+# -- The seed-theme initContainer. Only copies branding assets when
+# theme.enabled is true; otherwise it serves the image's own front end
+# unmodified, still relocated to /web so the deployment shape is
+# identical either way.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: seed-theme
+    # Must be the SAME image as the main container, hence the template
+    # rather than a literal - hardcoding a tag here would let the two
+    # drift the moment an image updater pins image.tag to a new digest.
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+    imagePullPolicy: IfNotPresent
+    command: ["/bin/sh", "-c"]
+    args:
+      - |
+        set -eu
+        cp -a /app/app/. /web/
+        {{- if .Values.theme.enabled }}
+        for f in /theme-src/*; do
+          name=$(basename "$f")
+          case "$name" in
+            *.css)
+              # -L dereferences the ConfigMap's symlinks into real files.
+              # Appended, not replaced: upstream's rules stay, these land
+              # after them and win at equal specificity.
+              cat -- "$f" >> /web/static/style.css
+              ;;
+            *)
+              cp -L -- "$f" "/web/static/$name"
+              ;;
+          esac
+        done
+        {{- end }}
+        echo "seed-theme: style.css $(wc -c < /web/static/style.css) bytes"
+    volumeMounts:
+      - name: web
+        mountPath: /web
+      - name: theme-src
+        mountPath: /theme-src
+        readOnly: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+# -- Roll the pod when any branding file changes. Without this the
+# ConfigMap updates and nothing happens: seed-theme only runs at pod
+# start, so the running server keeps serving the previously copied
+# assets indefinitely.
+podAnnotations:
+  checksum/theme: '{{ .Values.theme.data | toYaml | sha256sum }}'
+
+# -- RWO volume: a second pod cannot attach it while the first holds it,
+# so a RollingUpdate would deadlock waiting for a volume that never
+# detaches.
+strategyType: Recreate
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Repo convention: always set requests and a memory limit, never a CPU
+# limit. Upstream reports ~15 MiB at rest; this is generous on purpose
+# since OOMKilling an identity provider takes authentication down.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# -- Single replica. SQLite on an RWO volume cannot be shared, and LLDAP
+# holds session state in memory.
+autoscaling:
+  enabled: false
+
+# ---------------------------------------------------------------------------
+# Health probes
+# ---------------------------------------------------------------------------
+#
+# WARNING: `/health` is used, NOT `/`. They are not equivalent - the
+# frontend is served by a catch-all that answers 200 for ANY path, so a
+# probe on `/` cannot distinguish "serving" from "serving a 404". `/health`
+# is a dedicated route in lldap's own source and is the endpoint lldap's
+# own healthcheck hits.
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 3
+  timeoutSeconds: 2
+  failureThreshold: 20
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# -- Deliberately NOT an httpGet. The LDAP consumer never touches the
+# HTTP port, so an HTTP probe proves nothing about the thing that
+# actually has a consumer: LDAP could be wedged while /health happily
+# returns 200, and nothing would notice. `lldap healthcheck` is the
+# binary's own check and covers both: it opens a real LDAP search against
+# localhost and GETs /health on the HTTP port. It is also what upstream's
+# Dockerfile HEALTHCHECK runs.
+#
+# WARNING: Consequence worth knowing - if LDAP wedges while HTTP stays
+# healthy, the pod goes 0/1 and STAYS there, since liveness is HTTP-only
+# and nothing restarts it. That is the intended trade-off: a visible,
+# inspectable 0/1 pod beats an automatic restart loop on the
+# authentication path.
+readinessProbe:
+  exec:
+    command: ["/app/lldap", "healthcheck"]
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# -- Kubernetes injects a `<SERVICE>_*` env var set for every Service in
+# the namespace, and a release named `lldap` is exactly the `LLDAP_`
+# prefix this image parses its own config from - see docs/COMMON-CHART.md
+# for the identical trap on LiveKit (LIVEKIT_PORT read as --port).
+# Nothing here consumes service-link variables - everything resolves by
+# DNS - so turning them off costs nothing.
+enableServiceLinks: false

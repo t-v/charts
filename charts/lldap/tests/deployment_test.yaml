@@ -1,0 +1,49 @@
+suite: lldap deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:bb6e509b4a44e8e9985acfd95d83a85e252ed81879254d9751b9926e3ac26c62"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/lldap/lldap:latest@sha256:bb6e509b4a44e8e9985acfd95d83a85e252ed81879254d9751b9926e3ac26c62
+
+  - it: exposes both the http and ldap ports from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 17170
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].containerPort
+          value: 3890
+
+  - it: disables legacy service-link env vars, since a release named lldap collides with LLDAP_ config keys
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: probes /health, not the SPA catch-all route
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value: ["/app/lldap", "healthcheck"]
+
+  - it: copies the front-end but skips theming when theme.enabled is false
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: "theme-src"

@@ -1,0 +1,52 @@
+{{- /*
+Branding assets for LLDAP: files appended to upstream's style.css (for
+*.css entries) or copied alongside it (everything else), read by the
+seed-theme initContainer at every pod start.
+
+Rendered unconditionally, even when theme.enabled is false and
+theme.data is empty - the seed-theme initContainer always mounts this
+ConfigMap as `theme-src`, so an empty-but-present object keeps that mount
+valid instead of needing a second code path.
+
+WARNING: binaryData, not data. ConfigMap `data` values must be valid
+UTF-8, and the API server rejects the whole object otherwise. Routing
+base64 content through binaryData means any asset type is safe and every
+file is reproduced byte-exactly - no YAML string escaping, no
+trailing-newline surprises.
+
+A PUBLIC chart cannot ship anyone's branding, and .Files.Glob only ever
+sees files packaged INSIDE the chart itself - a consuming GitOps repo's
+own values file has no way to add a file there. So this chart takes
+already-base64-encoded content directly through `.Values.theme.data`, a
+map of filename -> base64 string, which a consumer builds with e.g.
+`cat logo.png | base64 -w0`.
+
+WARNING: SIZE LIMIT. The real ceiling is 256 KiB, not the 1 MiB you would
+expect, unless this resource is applied server-side - see the annotation
+below. The budget is measured on the ALREADY base64-encoded values below.
+*/}}
+{{- $bytes := 0 }}
+{{- range $name, $b64 := .Values.theme.data }}
+{{- $bytes = add $bytes (len $b64) }}
+{{- end }}
+{{- if gt (int $bytes) 240000 }}
+{{- fail (printf "theme.data is %d bytes base64-encoded, which is too close to the 256 KiB annotation limit. Shrink files or split the ConfigMap." (int $bytes)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-theme
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+  annotations:
+    # REQUIRED, and the failure without it is misleading. A controller
+    # that applies client-side by default stores a full copy of the
+    # object in the kubectl.kubernetes.io/last-applied-configuration
+    # annotation, capped at 256 KiB. Server-side apply tracks ownership
+    # in managedFields instead, so the 256 KiB cap stops applying and the
+    # usable budget becomes the real 1 MiB ConfigMap limit.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+binaryData:
+  {{- range $name, $b64 := .Values.theme.data }}
+  {{ $name }}: {{ $b64 | quote }}
+  {{- end }}

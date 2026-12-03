@@ -1,0 +1,24 @@
+suite: lldap theme-configmap
+templates:
+  - templates/theme-configmap.yaml
+tests:
+  - it: renders an empty ConfigMap by default
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-lldap-theme
+      - isNullOrEmpty:
+          path: binaryData
+
+  - it: renders theme.data entries as binaryData
+    set:
+      theme:
+        enabled: true
+        data:
+          sin.css: Ym9keXtjb2xvcjpyZWR9
+    asserts:
+      - equal:
+          path: binaryData["sin.css"]
+          value: Ym9keXtjb2xvcjpyZWR9
