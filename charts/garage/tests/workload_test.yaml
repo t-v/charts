@@ -1,0 +1,52 @@
+suite: garage workload
+templates:
+  - templates/workload.yaml
+  - templates/configmap.yaml
+tests:
+  - it: renders a StatefulSet with the single-node server args
+    template: templates/workload.yaml
+    asserts:
+      - isKind:
+          of: StatefulSet
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - server
+            - --single-node
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: runs as the NFS-squashed uid/gid, not the upstream image default
+    template: templates/workload.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 99
+      - equal:
+          path: spec.template.spec.securityContext.runAsGroup
+          value: 100
+
+  - it: resolves image from image.repository and image.tag
+    template: templates/workload.yaml
+    set:
+      image.tag: "v2.4.1"
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: '^mirror\.gcr\.io/dxflrs/amd64_garage:v2\.4\.1$'
+
+  - it: switches to a DaemonSet with hostPath volumes when deployment.kind is DaemonSet
+    template: templates/workload.yaml
+    set:
+      deployment.kind: DaemonSet
+    asserts:
+      - isKind:
+          of: DaemonSet
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: meta
+            hostPath:
+              path: /var/lib/garage/meta
+              type: DirectoryOrCreate

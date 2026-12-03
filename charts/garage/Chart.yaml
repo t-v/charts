@@ -1,0 +1,57 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: garage
+description: |
+  Garage - S3-compatible distributed object storage, tailored for self-hosting.
+
+  Vendored from upstream git rather than consumed as a dependency: upstream
+  publishes no Helm repository. templates/ and the base values.yaml are
+  copied from git.deuxfleurs.fr/Deuxfleurs/garage script/helm/garage, with
+  local additions (staticvolumes.yaml, bootstrap.yaml - a cluster-layout +
+  bucket/key bootstrap PostSync hook) marked throughout with a "sin:" comment
+  in the upstream copy this was vendored from, now generalized here.
+
+  Re-vendoring: replace templates/ EXCEPT staticvolumes.yaml and
+  bootstrap.yaml, then re-apply the local additions documented in
+  values.yaml.
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "v2.4.1"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - garage
+  - s3
+  - object-storage
+  - deuxfleurs
+
+home: https://garagehq.deuxfleurs.fr/
+sources:
+  - https://git.deuxfleurs.fr/Deuxfleurs/garage
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/garage/icon.png
+
+annotations:
+  artifacthub.io/category: storage
+  artifacthub.io/license: AGPL-3.0-only
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

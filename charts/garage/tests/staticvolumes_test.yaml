@@ -1,0 +1,28 @@
+suite: garage staticvolumes
+templates:
+  - templates/staticvolumes.yaml
+tests:
+  - it: renders no static PV by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a static PV bound to the StatefulSet's generated data PVC when enabled
+    set:
+      staticVolumes:
+        data:
+          enabled: true
+          nfs:
+            server: 10.0.0.1
+            path: /export/garage
+          claimRef:
+            name: data-RELEASE-NAME-garage-0
+    asserts:
+      - isKind:
+          of: PersistentVolume
+      - equal:
+          path: spec.claimRef.name
+          value: data-RELEASE-NAME-garage-0
+      - equal:
+          path: spec.persistentVolumeReclaimPolicy
+          value: Retain

@@ -1,0 +1,31 @@
+suite: garage configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders garage.toml with the configured replication factor and ports
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'replication_factor = 1'
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'db_engine = "lmdb"'
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 's3_region = "us-east-1"'
+
+  - it: omits the kubernetes_discovery section by default
+    asserts:
+      - notMatchRegex:
+          path: data["garage.toml"]
+          pattern: '\[kubernetes_discovery\]'
+
+  - it: renders the kubernetes_discovery section when explicitly enabled
+    set:
+      garage.kubernetesDiscovery: true
+    asserts:
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: '\[kubernetes_discovery\]'
