@@ -1,0 +1,39 @@
+suite: profilarr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "v2.3.1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dictionarry-hub/profilarr:v2.3.1
+
+  - it: resolves the parser sidecar image from extraImages.parser
+    set:
+      extraImages.parser.tag: "latest@sha256:234084df7037e76b98c66f5ab220dc0d10ef8f34145ded57b9af257f057bdda6"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: ghcr.io/dictionarry-hub/profilarr-parser:latest@sha256:234084df7037e76b98c66f5ab220dc0d10ef8f34145ded57b9af257f057bdda6
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: parser
+
+  - it: exposes port 6868 from services.main
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 6868
+            protocol: TCP
