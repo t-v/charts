@@ -1,0 +1,47 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: kavita
+description: Self-hosted comics, manga and ebook server with a built-in reader
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - kavita
+  - comics
+  - manga
+  - ebooks
+  - media-server
+
+home: https://github.com/Kareadita/Kavita
+sources:
+  - https://github.com/Kareadita/Kavita
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/kavita/icon.png
+
+# No artifacthub.io/category: the fixed category list has no clean fit for a
+# self-hosted media server - see the same note on the audiobookshelf chart.
+annotations:
+  artifacthub.io/license: GPL-3.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

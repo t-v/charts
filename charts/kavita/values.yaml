@@ -1,0 +1,114 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for kavita.
+# This is a YAML-formatted file.
+
+# -- The Kavita image. See https://github.com/Kareadita/Kavita/pkgs/container/kavita.
+image:
+  repository: ghcr.io/kareadita/kavita
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- SQLite databases on config. Two pods holding it during a rolling
+# update risks corruption, because SQLite's locking relies on shared
+# memory a network filesystem does not provide coherently.
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 5000
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: a consumer should disable the gateway's response timeout for
+# this route (`timeouts.request: 0s` per path). Kavita's
+# `/api/download/volume` zips the whole volume server-side before sending
+# anything, so a large volume can run well past a typical 15s gateway
+# timeout with zero bytes sent - a clean, visible 504 rather than
+# truncated output, but still a download that never completes.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- Library volumes (manga, comics, ebooks, etc). Empty by default - a
+# consuming GitOps repo mounts its own media shares here through its own
+# values override. Mount anything also managed by another tool (an
+# importer/renamer, for example) read-only - two managers on one library
+# is how files get silently reorganised.
+volumes: []
+
+# -- Mount points matching `volumes` above.
+volumeMounts: []
+
+# -- Kavita has no PUID/PGID support - set this to whatever UID/GID owns
+# the actual storage if it squashes ownership (an NFS export, for
+# example).
+podSecurityContext: {}
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 6
+
+# -- Config and database storage. Disabled by default - a consuming
+# GitOps repo should promote this to real persistent storage through its
+# own values override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/kavita/config"
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 25m
+    memory: 608Mi
+  limits:
+    memory: 1472Mi
+
+# -- Must stay disabled: a second replica would open the same SQLite
+# database.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
