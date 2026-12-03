@@ -1,0 +1,56 @@
+{{- if .Values.rbac.create }}
+{{/*
+  Cluster-wide READ access for service discovery.
+
+  Homepage builds its tile list by listing HTTPRoutes and picking up the ones
+  annotated with `gethomepage.dev/enabled`. That is the whole point of this
+  deployment: the routes already define what is published, so the dashboard
+  cannot drift from reality.
+
+  Everything here is read-only and none of it touches Secrets. Unlike the
+  pgAdmin discovery (extra-manifests/pgadmin/rbac.yaml) there is no credential
+  to fetch - Homepage only needs to know a route exists and what it is called.
+
+  The names are cluster-scoped, so they are derived from the release rather than
+  hardcoded, otherwise a second install would silently adopt the first one's
+  binding.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "common.fullname" . }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ['']
+    resources: ['namespaces', 'pods', 'nodes']
+    verbs: ['get', 'list']
+  # Covers both discovery modes Homepage supports - a cluster with no
+  # Ingress controller at all (every tile then comes from an HTTPRoute, via
+  # the next rule) still needs this granted, since Homepage queries both
+  # APIs regardless of which one is actually populated.
+  - apiGroups: ['networking.k8s.io']
+    resources: ['ingresses']
+    verbs: ['get', 'list']
+  - apiGroups: ['gateway.networking.k8s.io']
+    resources: ['httproutes', 'gateways']
+    verbs: ['get', 'list']
+  - apiGroups: ['metrics.k8s.io']
+    resources: ['nodes', 'pods']
+    verbs: ['get', 'list']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "common.fullname" . }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "common.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "common.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

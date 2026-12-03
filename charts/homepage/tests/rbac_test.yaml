@@ -1,0 +1,21 @@
+suite: homepage rbac
+templates:
+  - templates/rbac.yaml
+tests:
+  - it: renders a cluster-wide read-only ClusterRole by default
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ClusterRole
+        documentIndex: 0
+      - isKind:
+          of: ClusterRoleBinding
+        documentIndex: 1
+
+  - it: renders nothing when rbac.create is false (the fail-closed, static-only instance pattern)
+    set:
+      rbac.create: false
+    asserts:
+      - hasDocuments:
+          count: 0

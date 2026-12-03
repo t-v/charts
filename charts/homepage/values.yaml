@@ -1,0 +1,366 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for homepage.
+# This is a YAML-formatted file.
+#
+# Homepage (https://gethomepage.dev) - a highly customizable application
+# dashboard with built-in service discovery.
+#
+# Tiles can be either DISCOVERED or STATIC. With `configMaps.config.data
+# ["kubernetes.yaml"]` set (see below), Homepage turns every HTTPRoute (or
+# Ingress) annotated `gethomepage.dev/enabled: "true"` into a tile, taking the
+# URL from that route's own hostnames - a tile and the address it points at
+# then come from the same object and cannot disagree. Anything in
+# services.yaml below is a STATIC tile instead: useful for things Kubernetes
+# cannot see at all (a bare-metal host, a router), but hand-maintained and
+# able to go stale.
+#
+# This chart ships only infrastructure: Homepage itself discovers nothing
+# about any specific service without a consumer's own `kubernetes.yaml` /
+# `services.yaml` / RBAC rules, supplied through values.
+#
+# MULTIPLE INSTANCES OF ONE CHART. Homepage applies NO authorization of its
+# own - upstream is explicit that it "grants access to any identity that the
+# configured OIDC provider authorizes for this client" and performs no
+# claim-based filtering - so one running instance cannot show different
+# tiles to different audiences. A consuming GitOps repo that needs that split
+# runs this chart twice, under two different Helm release names, using
+# `instanceName` + Homepage's own `gethomepage.dev/instance` route annotation
+# (see https://gethomepage.dev/configs/docker/#multiple-homepage-instances) -
+# NOT a feature of this chart, a feature of Homepage itself that this chart
+# only has to get out of the way of (`env` below is a plain list precisely so
+# a second release can set a different `HOMEPAGE_ALLOWED_HOSTS` etc).
+#
+# ⚠️ THAT FILTER IS FAIL-OPEN. Read directly out of the running image rather
+# than assumed from the docs (`/app/.next/server/chunks/*.js`):
+#
+#   function m(a,b){ return ann && "true"===ann[`${p}/enabled`]
+#     && ( !ann[`${p}/instance`]            // no instance key: EVERY instance
+#       || ann[`${p}/instance`]===b
+#       || `${p}/instance.${b}` in ann ) }
+#
+# A route with NO `gethomepage.dev/instance` key matches every instanceName.
+# So an instance meant to show a reduced set of tiles should not rely on
+# every other route being correctly annotated away from it - set NO
+# `kubernetes.yaml` at all for that instance (static `services.yaml` tiles
+# only) rather than trust the annotation-based filter to stay fail-closed.
+
+image:
+  repository: ghcr.io/gethomepage/homepage
+  pullPolicy: IfNotPresent
+  tag: ""
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 3000
+        targetPort: 3000
+        protocol: TCP
+
+# Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies real hostnames through its own values override, and
+# should annotate its own route `gethomepage.dev/enabled: "true"` so the
+# dashboard has a tile for itself.
+ingress:
+  enabled: false
+  hosts: []
+
+# Rolls the pod whenever the config ConfigMap or the images ConfigMap
+# changes.
+#
+# The init container copies the rendered config in at startup, so without
+# this a config-only edit would leave the GitOps controller reporting Synced
+# while the running pod kept serving the old dashboard. (Requires the `tpl`
+# on podAnnotations in charts/common/templates/_deployment.tpl.)
+#
+# Discovered tiles are unaffected either way - those are read from the
+# Kubernetes API at request time, so annotating a route needs no restart.
+podAnnotations:
+  checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
+  # ⚠️ Not redundant with the kubelet's own ConfigMap sync. Upstream: "You
+  # will need to restart the container any time you add new images, this is
+  # a limitation of the Next.js static site server." The kubelet would
+  # happily update the mounted files in place and Homepage would keep
+  # serving the old ones, so a changed image has to force a new pod.
+  checksum/images: '{{ toYaml .Values.images | sha256sum }}'
+
+# Branding assets (logo, background, favicon), served by Homepage at
+# /icons/<name> - see the `images` volumeMount comment below for why that
+# mount point and not /images. Disabled by default: a public chart ships no
+# logo of its own. `data` is a map of filename -> base64-encoded content,
+# e.g. built with `cat logo.png | base64 -w0` - see
+# templates/images-configmap.yaml for the size budget this is held to.
+images:
+  enabled: false
+  data: {}
+
+# Rendered by common.configmaps as `<release>-config`.
+#
+# ⚠️ bookmarks.yaml, docker.yaml, custom.css and custom.js must all exist
+# (even empty) alongside whatever real config is set, because Homepage
+# copies each MISSING config file from its own skeleton directory on first
+# REQUEST and process.exit(1)s if that copy fails - see the writable `config`
+# emptyDir comment below for why that matters.
+configMaps:
+  config:
+    data:
+      settings.yaml: |
+        title: Homepage
+        theme: dark
+      bookmarks.yaml: |
+        []
+      services.yaml: |
+        []
+      widgets.yaml: |
+        - search:
+            provider: duckduckgo
+            target: _blank
+      docker.yaml: |
+        {}
+      custom.css: ""
+      custom.js: ""
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumes:
+  # /app/config MUST BE WRITABLE. This is not incidental - it is the fix for
+  # a crash loop.
+  #
+  # Homepage copies missing config files out of /app/src/skeleton on demand,
+  # at REQUEST time rather than startup. Mounting the ConfigMap over
+  # /app/config (or individual files into it with subPath) leaves the
+  # directory read-only, so the app starts fine, reports Ready, and then
+  # exits 1 the first time anyone opens it:
+  #
+  #   error: Failed to initialize required config: /app/config/proxmox.yaml
+  #   Reason: EACCES: permission denied, copyfile
+  #           '/app/src/skeleton/proxmox.yaml' -> '/app/config/proxmox.yaml'
+  #
+  # Pinning the exact file list instead would fix only today's release - a
+  # future one can add another skeleton file. With a writable emptyDir
+  # seeded by the init container below, the configured files win and
+  # anything else Homepage wants it can create for itself.
+  - name: config
+    emptyDir: {}
+  # Literal, not templated: `volumes` is rendered by common.deployment
+  # without being tpl'd. This relies on the repo-wide convention of naming
+  # the Helm release after the chart - a consuming GitOps repo running a
+  # second instance under a different release name (see the note on
+  # multiple instances above) must override both of these to match its own
+  # release name.
+  - name: config-src
+    configMap:
+      name: homepage-config
+  - name: images
+    configMap:
+      name: homepage-images
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumeMounts:
+  - name: config
+    mountPath: /app/config
+  # Homepage serves /app/public/<path> at /<path>, so these land on
+  # /icons/*.
+  #
+  # ⚠️ /app/public/icons, NOT /app/public/images, and the difference is
+  # functional rather than cosmetic. Homepage's auth middleware protects
+  # every path except a fixed allowlist in its matcher:
+  #
+  #   _next/static  _next/image  favicon.ico  robots.txt  manifest.json
+  #   sitemap.xml   icons/       api/auth     auth/
+  #
+  # /images/* is NOT on that list, so it 307s to /auth/signin for anyone
+  # without a session - including on the sign-in page ITSELF, which has no
+  # session by definition. The background and logo would silently fail to
+  # load there.
+  #
+  # /icons is also the documented mount point for local assets ("create a
+  # Docker mount to /app/public/icons and then reference your icon as
+  # /icons/myicon.png"), so this is the intended path, not a loophole.
+  #
+  # ⚠️ Do NOT mount at /app/public itself: the parent holds every favicon,
+  # the PWA icons and the locales directory, all of which a volume would
+  # hide. /app/public/icons does not exist in the image, so mounting there
+  # hides nothing.
+  #
+  # Unlike /app/config this one is read-only on purpose. Homepage copies
+  # skeleton files into the CONFIG directory on demand, which is why that
+  # one has to be a writable emptyDir - nothing ever writes here.
+  - name: images
+    mountPath: /app/public/icons
+    readOnly: true
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  # Seeds the writable config directory from the ConfigMap. Runs on every
+  # start, so the ConfigMap stays authoritative for the files it defines
+  # while leaving Homepage free to add its own.
+  - name: seed-config
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}'
+    command: ['sh', '-c']
+    args:
+      - |
+        set -eu
+        cp /config-src/*.yaml /config-src/*.css /config-src/*.js /app/config/ 2>/dev/null || true
+        mkdir -p /app/config/logs
+        echo "seeded config:"
+        ls -1 /app/config/
+    volumeMounts:
+      - name: config
+        mountPath: /app/config
+      - name: config-src
+        mountPath: /config-src
+        readOnly: true
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  # Makes the emptyDir group-writable by uid 1000. Without it the init
+  # container cannot write the seeded files.
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ['ALL']
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: MY_POD_IP
+    valueFrom:
+      fieldRef:
+        fieldPath: status.podIP
+  # ⚠️ A STRICT ALLOWLIST, NOT A HINT. Homepage compares the request's Host
+  # header against this list and answers 400 "Host validation failed" when
+  # it does not match - so a hostname missing here is not cosmetic, the
+  # dashboard is simply unreachable on it.
+  #
+  # The pod IP entry is not optional either: the kubelet probes by IP, so
+  # dropping it makes every probe fail and the pod never becomes Ready.
+  #
+  # Comma-separated, no spaces. A consuming GitOps repo lists every real
+  # hostname this instance answers on here.
+  - name: HOMEPAGE_ALLOWED_HOSTS
+    value: '$(MY_POD_IP):3000'
+  - name: TZ
+    value: "UTC"
+# Service-widget API keys and/or OIDC client secrets, as Secret references.
+# Empty by default - a consuming GitOps repo supplies real Secret names.
+#
+# optional: true on a widget-key Secret lets it degrade to widgets that
+# cannot authenticate rather than a pod that will not start - the dashboard
+# should not be the thing that is down. An OIDC secret, if used, should
+# generally be NOT optional: a missing one should fail the pod rather than
+# come up with authentication silently disabled.
+envFrom: []
+
+# ⚠️ These are deliberately SLACK, and the reason is specific to this app.
+#
+# Homepage is single-threaded Node. A dashboard load fans out one proxy call
+# per service status check plus one per widget endpoint, all at once, and a
+# single slow backend can occupy the event loop long enough that
+# /api/healthcheck cannot be served even though the process is perfectly
+# healthy.
+#
+# With tight probes that produces a visible, confusing failure rather than a
+# slow one:
+#
+#   readiness fails -> pod removed from the Service endpoints
+#                   -> in-flight CSS/JS chunk requests get 503
+#                   -> the page renders with NO stylesheet, so every tile
+#                      stacks vertically instead of in its grid
+#
+# Liveness is worse: it would RESTART a process whose only crime is being
+# busy, throwing away the render and starting the cycle again.
+#
+# So: probe for "the process is alive", not "the process is idle". A
+# consuming GitOps repo with a slow widget backend should widen these
+# further rather than tighten them - see values/homepage.yaml in
+# github.com/t-v/sin for a worked example of sizing this against a measured
+# slow backend.
+startupProbe:
+  httpGet:
+    path: /api/healthcheck
+    port: http
+  periodSeconds: 5
+  # Default timeoutSeconds is 1s. Next.js is still compiling on first boot
+  # and misses it, which costs a needless extra 5s of startup.
+  timeoutSeconds: 5
+  failureThreshold: 30
+readinessProbe:
+  httpGet:
+    path: /api/healthcheck
+    port: http
+  periodSeconds: 15
+  # Ejecting the pod from the Service is the single most damaging thing
+  # that can happen here, because it breaks static asset delivery for pages
+  # that are ALREADY open.
+  timeoutSeconds: 10
+  failureThreshold: 6
+livenessProbe:
+  httpGet:
+    path: /api/healthcheck
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  # Must stay looser than readiness: a restart is the more destructive
+  # action, so it needs the stronger evidence.
+  timeoutSeconds: 15
+  failureThreshold: 6
+
+serviceAccount:
+  create: true
+  automount: true
+
+# Cluster-wide read for service discovery - see templates/rbac.yaml. Turn
+# this off for an instance that carries no `kubernetes.yaml` (the
+# fail-closed "static tiles only" pattern described above), since such an
+# instance never calls the API server and the permission would be unused.
+rbac:
+  create: true
+
+# Repo convention: always set requests and a memory limit, never a CPU
+# limit.
+#
+# ⚠️ Sized for a BURST, not for idle. Loading the dashboard once fires one
+# request per service status check plus one per widget endpoint, all at the
+# same time - idle usage is far lower than this looks, but the burst is what
+# matters. The CPU request matters as much as the limit here: requests.cpu
+# is what sets the container's CPU SHARES, so a pod requesting too little
+# is weighted below its neighbours and loses the scheduler contest at
+# exactly the moment it has the most requests to serve.
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    memory: 512Mi
+
+# Single replica by design. Homepage keeps no shared state, but with more
+# than one pod each browser tab can land on a different instance and
+# re-render on every focus change. Upstream's own advice is sticky sessions
+# if this is ever scaled.
+autoscaling:
+  enabled: false
+
+# Left at the chart default; a consuming GitOps repo's own ApplicationSet
+# typically supplies the write-back configuration for a local chart - see
+# charts/common's own values.yaml for the shape.
+imageUpdater:
+  enabled: false

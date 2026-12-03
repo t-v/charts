@@ -1,0 +1,39 @@
+suite: homepage deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment with the seed-config init container
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: seed-config
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "v1.2.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/gethomepage/homepage:v1.2.0
+
+  - it: mounts config writable and images read-only
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /app/config
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: images
+            mountPath: /app/public/icons
+            readOnly: true
+
+  - it: runs a single replica by default
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1

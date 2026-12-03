@@ -1,0 +1,63 @@
+{{/*
+Binary assets for the dashboard (logo, background, favicon), served by
+Homepage at /icons/<name> - see the `images` volumeMount comment in
+values.yaml for why that mount point and not /images.
+
+Deliberately NOT part of common.configmaps: that helper only emits `data`,
+which is for UTF-8 text. PNG/JPEG/ICO are not valid UTF-8, so they have to go
+in `binaryData`. Extending the shared library for one chart's needs would
+touch every chart that vendors it, so this stays local.
+
+Unlike most of this chart, the images are NOT bundled as real files under
+files/ and read with .Files.Glob. A PUBLIC chart cannot ship anyone's
+branding, and .Files.Glob only ever sees files packaged INSIDE the chart
+itself - a consuming GitOps repo's own values file has no way to add a file
+there. So this chart takes already-base64-encoded image content directly
+through `.Values.images.data`, a map of filename -> base64 string, which a
+consumer builds with e.g. `cat logo.png | base64 -w0`.
+
+⚠️ SIZE LIMIT. The real ceiling is 256 KiB, not the 1 MiB you would expect,
+unless this resource is applied server-side - see the annotation below. The
+budget is measured on the ALREADY base64-encoded values below (base64 adds
+about 33% over the source file size, so budget accordingly when sizing
+images before encoding them).
+*/}}
+{{- if .Values.images.enabled }}
+{{- $bytes := 0 }}
+{{- range $name, $b64 := .Values.images.data }}
+{{- $bytes = add $bytes (len $b64) }}
+{{- end }}
+{{- if gt (int $bytes) 943718 }}
+{{- fail (printf "images.data is %d bytes base64-encoded, over the 90%% of 1 MiB budget for a server-side-applied ConfigMap. Shrink or drop an image." (int $bytes)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-images
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+  annotations:
+    # ⚠️ REQUIRED, and the failure without it is misleading. A controller
+    # that applies client-side by default stores a full copy of the object
+    # in the kubectl.kubernetes.io/last-applied-configuration annotation.
+    # Annotations are capped at 256 KiB, so a ConfigMap that is perfectly
+    # legal on its own is rejected on apply:
+    #
+    #   ConfigMap "homepage-images" is invalid: metadata.annotations:
+    #   Too long: may not be more than 262144 bytes
+    #
+    # Note what that message does NOT say: the ConfigMap is not too big. At
+    # up to ~922 KiB encoded it can be under the 1 MiB ConfigMap limit. The
+    # copy of it inside the annotation is what overflows.
+    #
+    # Server-side apply tracks ownership in managedFields instead of that
+    # annotation, so the 256 KiB cap stops applying and the usable budget
+    # becomes the real 1 MiB. Scoped to this one resource on purpose -
+    # switching every resource in the chart to server-side apply would be a
+    # decision for the consuming GitOps repo to make, not this chart.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+binaryData:
+  {{- range $name, $b64 := .Values.images.data }}
+  {{ $name }}: {{ $b64 | quote }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,23 @@
+suite: homepage images configmap
+templates:
+  - templates/images-configmap.yaml
+tests:
+  - it: renders nothing when images.enabled is false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a server-side-applied ConfigMap with binaryData when enabled
+    set:
+      images.enabled: true
+      images.data:
+        logo.png: dGVzdA==
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-options"]
+          value: ServerSideApply=true
+      - equal:
+          path: binaryData["logo.png"]
+          value: dGVzdA==
