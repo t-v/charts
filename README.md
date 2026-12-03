@@ -6,7 +6,7 @@ independently and pushed as an OCI artifact to `oci://ghcr.io/t-v/charts/<name>`
 ## Charts
 
 | Chart | Description |
-|---|---|
+| --- | --- |
 | [adguard](charts/adguard) | Network-wide ad and tracker blocking DNS server with a web UI |
 | [adguardhome-sync](charts/adguardhome-sync) | Replicates AdGuard Home configuration from one authoritative instance to one or more replicas |
 | [apprise](charts/apprise) | Apprise API - a notification gateway for 100+ services behind one HTTP API |
