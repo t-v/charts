@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for jellystat.
+# This is a YAML-formatted file.
+#
+# Watch statistics and history for Jellyfin. Reads from the Jellyfin API and
+# keeps its own Postgres database, so history survives anything that happens
+# to Jellyfin's own data.
+#
+# WARNING: upstream is paused. The author has announced a ground-up rebuild
+# and stated the project will not be updated for a while - only occasional
+# fixes for major bugs. It works, but do not expect releases; `latest` may
+# sit still for months.
+
+# -- The Jellystat image. See https://github.com/CyferShepard/Jellystat/pkgs/container/jellystat.
+image:
+  repository: mirror.gcr.io/cyfershepard/jellystat
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # busybox for the wait-for-postgres initContainer common.deployment
+  # injects because `postgres.enabled: true` below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 3000
+        protocol: TCP
+
+ingress:
+  enabled: false
+  hosts: []
+
+# Probes
+# Upstream's own healthcheck endpoint - answers before any user exists, so it
+# is safe to gate readiness on.
+livenessProbe:
+  httpGet:
+    path: /auth/isConfigured
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /auth/isConfigured
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 10
+# Gives the first start room to run its schema migrations before the liveness
+# probe starts counting failures.
+startupProbe:
+  httpGet:
+    path: /auth/isConfigured
+    port: http
+  failureThreshold: 30
+  periodSeconds: 10
+
+# -- PostgreSQL. CloudNativePG generates the credentials and publishes them
+# as `<fullname>-db-app`; they are never written down here or in a
+# SealedSecret.
+#
+# Disabled by default - a consuming GitOps repo should enable this (and
+# point storageClass/backup at real infrastructure) through its own values
+# override. See `postgres` in the `common` library chart's values for the
+# full shape.
+#
+# ⚠️ Enabling `postgres.enabled` is NOT enough by itself. `env` is a plain
+# array, which Helm REPLACES rather than merges - so a consuming values
+# override must also replace the whole `env` list. Jellystat asks for its
+# database in variable names that do not match CNPG's secret keys -
+# POSTGRES_IP rather than a host, POSTGRES_DB rather than a name - so
+# `common.postgresEnv` cannot be used here and each one must be mapped by
+# hand to a `valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: ...}}`
+# entry: POSTGRES_IP -> host, POSTGRES_PORT -> port, POSTGRES_DB -> dbname,
+# POSTGRES_USER -> username, POSTGRES_PASSWORD -> password.
+postgres:
+  enabled: false
+  database: jellystat
+  owner: jellystat
+
+# -- Holds backup exports written from the UI. Disabled by default - a
+# consuming GitOps repo should enable this and point storageClass at real
+# infrastructure through its own values override. Small, but worth keeping
+# off NFS if the container writes as root: an NFS export that squashes
+# every client refuses chown.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  backup:
+    enabled: false
+    mountPath: /app/backend/backup-data
+
+serviceAccount:
+  create: true
+  automount: false
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # Signs the session tokens. Rotating it logs everyone out, nothing worse.
+  # A consuming GitOps repo should supply a real value from a Secret
+  # through its own values override.
+  - name: JWT_SECRET
+    value: "changeme-generate-a-real-random-value"
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as mysterious
+# probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80

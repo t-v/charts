@@ -1,0 +1,24 @@
+suite: jellystat persistence
+templates:
+  - templates/deployment.yaml
+  - templates/persistence.yaml
+tests:
+  - it: renders no PVC by default (persistence.backup.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+    template: templates/persistence.yaml
+
+  - it: mounts the backup volume when persistence.backup is enabled
+    set:
+      persistence:
+        backup:
+          enabled: true
+          mountPath: /app/backend/backup-data
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: backup
+            mountPath: /app/backend/backup-data
+    template: templates/deployment.yaml

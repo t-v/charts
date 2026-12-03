@@ -1,0 +1,28 @@
+suite: jellystat deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/cyfershepard/jellystat:latest@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
+
+  - it: gates the startup probe on the same isConfigured endpoint the live/readiness probes use
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /auth/isConfigured
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /auth/isConfigured
