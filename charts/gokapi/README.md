@@ -111,7 +111,7 @@ Kubernetes: `>=1.23.0-0`
 | strategyType | string | `"Recreate"` |  |
 | volumeMounts[0].mountPath | string | `"/app/config"` |  |
 | volumeMounts[0].name | string | `"config"` |  |
-| volumes[0].configMap.name | string | `"{{ include \"common.fullname\" . }}-config"` |  |
+| volumes[0].configMap.name | string | `"gokapi-config"` |  |
 | volumes[0].name | string | `"config-src"` |  |
 | volumes[1].emptyDir.sizeLimit | string | `"1Mi"` |  |
 | volumes[1].name | string | `"config"` |  |

@@ -302,8 +302,14 @@ configMaps:
 # @schema
 volumes:
   - name: config-src
+    # Literal, not templated: `volumes` is rendered by common.deployment
+    # without being tpl'd, so a `{{ ... }}` expression here would reach
+    # the manifest unevaluated. This relies on the repo-wide convention
+    # of naming the Helm release after the chart (see common.fullname) -
+    # a consuming GitOps repo whose release name differs from "gokapi"
+    # must override this to match.
     configMap:
-      name: '{{ include "common.fullname" . }}-config'
+      name: gokapi-config
   # config.json is REGENERATED on every start, so it is not state and
   # does not need a PVC. It must still be WRITABLE: Gokapi rewrites it on
   # a config-version upgrade and when --deployment-password runs, and
