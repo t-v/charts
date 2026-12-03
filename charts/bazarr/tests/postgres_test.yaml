@@ -1,0 +1,24 @@
+suite: bazarr postgres
+templates:
+  - templates/postgres.yaml
+tests:
+  - it: renders no Cluster by default (postgres.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a single-database Cluster when postgres is enabled
+    set:
+      postgres:
+        enabled: true
+        database: bazarr
+        owner: bazarr
+    asserts:
+      - isKind:
+          of: Cluster
+      - equal:
+          path: spec.bootstrap.initdb.database
+          value: bazarr
+      - equal:
+          path: spec.bootstrap.initdb.owner
+          value: bazarr

@@ -1,0 +1,119 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for bazarr.
+# This is a YAML-formatted file.
+
+# -- The Bazarr image. See https://github.com/linuxserver/docker-bazarr/pkgs/container/bazarr.
+image:
+  repository: ghcr.io/linuxserver/bazarr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+# -- Service configuration.
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 6767
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 5
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- CloudNativePG Cluster configuration. Disabled by default - see
+# `common`'s own `_postgres.tpl` for the full shape. Unlike the various
+# *arr apps, Bazarr wants exactly ONE database, so no `postInitSQL` for a
+# second one is needed here.
+#
+# ⚠️ Enabling this makes Bazarr start against an EMPTY database - it does
+# not migrate an existing SQLite config by itself. See
+# https://wiki.bazarr.media/Additional-Configuration/PostgreSQL-Database
+# for Bazarr's own migration guidance.
+#
+# NOT wired through `common.postgresEnv`: Bazarr's own env var names
+# (POSTGRES_HOST/PORT/DATABASE/USERNAME/PASSWORD, see the wiki link
+# above) don't match that helper's generic HOST/PORT/NAME/USER/PASSWORD
+# shape, so a consumer enabling this must hand-map `env` entries pointing
+# at the `<fullname>-db-app` Secret CloudNativePG generates, plus
+# `POSTGRES_ENABLED: "true"`.
+#
+# A known linuxserver.io gotcha when running as non-root: libpq always
+# probes `~/.postgresql/postgresql.crt` for a client cert regardless of
+# sslmode, and a non-root UID with no writable home gets "could not open
+# certificate file ... Permission denied". Set `PGSSLCERT` to a writable
+# path (e.g. `/tmp/postgresql.crt`) to avoid it.
+postgres:
+  enabled: false
+  database: bazarr
+  owner: bazarr
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+#
+# A library scan walks every episode and holds the results in memory, so
+# size the limit from a working peak under real use, not from an idle
+# pod - headroom sized from idle alone cannot absorb a normal scan.
+resources:
+  requests:
+    cpu: 50m
+    memory: 384Mi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
