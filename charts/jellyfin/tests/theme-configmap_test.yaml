@@ -51,3 +51,14 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "branding.customCss contains < > or & which would produce invalid branding.xml - keep it an @import stub and put real rules in the files it imports"
+
+  - it: renders a multi-line loginDisclaimer without breaking the surrounding YAML
+    set:
+      branding.loginDisclaimer: "Custodian of the Seventh Archive\nAccess granted to those who seek knowledge."
+    asserts:
+      - matchRegex:
+          path: data["branding.xml"]
+          pattern: 'Custodian of the Seventh Archive'
+      - matchRegex:
+          path: data["branding.xml"]
+          pattern: 'Access granted to those who seek knowledge\.'

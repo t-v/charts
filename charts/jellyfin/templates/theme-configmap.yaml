@@ -99,7 +99,13 @@ data:
   branding.xml: |
     <?xml version="1.0" encoding="utf-8"?>
     <BrandingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-      <LoginDisclaimer>{{ .Values.branding.loginDisclaimer | default "" }}</LoginDisclaimer>
+      {{- /* On its own line and indented, like $css below for CustomCss:
+             loginDisclaimer can itself be multi-line, and an unindented
+             embedded newline here breaks the surrounding YAML block
+             literal just as badly as unindented CSS would. */}}
+      <LoginDisclaimer>
+{{ .Values.branding.loginDisclaimer | default "" | indent 8 }}
+      </LoginDisclaimer>
       <CustomCss>
 {{ $css | indent 8 }}
       </CustomCss>
