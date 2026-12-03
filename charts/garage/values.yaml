@@ -304,6 +304,18 @@ ingress:
 # -- Sized for a small backup-target deployment. Deliberately NO cpu limit -
 # CFS throttling starves health handlers and shows up as mysterious probe
 # failures rather than as slowness.
+#
+# @schema
+# additionalProperties: true
+# required: []
+# properties:
+#   requests:
+#     additionalProperties: true
+#     required: []
+#   limits:
+#     additionalProperties: true
+#     required: []
+# @schema
 resources:
   requests:
     cpu: 100m

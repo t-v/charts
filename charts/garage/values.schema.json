@@ -1018,49 +1018,20 @@
       "type": "object"
     },
     "resources": {
-      "description": "Sized for a small backup-target deployment. Deliberately NO cpu limit -\nCFS throttling starves health handlers and shows up as mysterious probe\nfailures rather than as slowness.",
+      "additionalProperties": true,
+      "description": "Sized for a small backup-target deployment. Deliberately NO cpu limit -\nCFS throttling starves health handlers and shows up as mysterious probe\nfailures rather than as slowness.\n",
       "properties": {
         "limits": {
-          "properties": {
-            "memory": {
-              "default": "2048Mi",
-              "title": "memory",
-              "type": "string"
-            }
-          },
-          "required": [
-            "memory"
-          ],
-          "title": "limits",
-          "type": "object"
+          "additionalProperties": true,
+          "required": []
         },
         "requests": {
-          "properties": {
-            "cpu": {
-              "default": "100m",
-              "title": "cpu",
-              "type": "string"
-            },
-            "memory": {
-              "default": "512Mi",
-              "title": "memory",
-              "type": "string"
-            }
-          },
-          "required": [
-            "cpu",
-            "memory"
-          ],
-          "title": "requests",
-          "type": "object"
+          "additionalProperties": true,
+          "required": []
         }
       },
-      "required": [
-        "requests",
-        "limits"
-      ],
-      "title": "resources",
-      "type": "object"
+      "required": [],
+      "title": "resources"
     },
     "secrets": {
       "additionalProperties": {
@@ -1395,7 +1366,6 @@
     "securityContext",
     "service",
     "ingress",
-    "resources",
     "livenessProbe",
     "readinessProbe",
     "nodeSelector",
