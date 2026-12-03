@@ -1,0 +1,1107 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for jellyfin.
+# This is a YAML-formatted file.
+#
+# Jellyfin media server (https://jellyfin.org).
+#
+# This chart absorbs the ImageUpdater CR and a plugin-inventory ConfigMap
+# that upstream's own chart has nowhere to express, plus two backup
+# CronJobs for Jellyfin 12's on-demand-only backup API. It ships no
+# branding, no plugin inventory, no media libraries and no backup targets
+# of its own - all of those are environment-specific and supplied by a
+# consuming GitOps repo through its own values override.
+
+image:
+  repository: ghcr.io/jellyfin/jellyfin
+  pullPolicy: IfNotPresent
+  # KEEP THE DIGEST once a consumer pins one. `latest` alone is not a
+  # version - an image updater that only tracks the tag can pull a newer
+  # build than the one the config database was migrated by, which answers
+  # every authenticated API call with a SQLite schema error while public
+  # endpoints keep working and the server looks healthy.
+  tag: ""
+
+# Non-primary images: the initContainer utility image and the curl image
+# the backup CronJobs use. They live here rather than inline so an image
+# updater can see them - charts/common derives one updater entry per
+# extraImages key, and digest-pins it on update, exactly as it does for the
+# primary image.
+#
+# WARNING: seed-webindex is deliberately NOT here. It must run the SERVER's
+# image, because it patches that build's own index.html, which names
+# webpack chunks by content hash. See its comment below.
+extraImages:
+  # Used by install-plugins, seed-plugin-configs and seed-branding. One
+  # alias for all three: it is the same image doing the same job, and
+  # three entries would be three things to bump instead of one.
+  alpine:
+    repository: mirror.gcr.io/library/alpine
+    tag: ""
+  # Both backup CronJobs.
+  backup:
+    repository: quay.io/curl/curl
+    tag: ""
+
+# One replica. Stated explicitly rather than left to the chart default,
+# because this is also the supported "stop this app" switch and it is
+# worth knowing it works: `replicaCount: 0` really does render `replicas:
+# 0` here (see AGENTS.md / docs/COMMON-CHART.md for why that is not true
+# by default in Helm).
+replicaCount: 1
+
+# Recreate, not RollingUpdate. A config volume is typically ReadWriteOnce,
+# so a second pod cannot attach it while the first still holds it -
+# RollingUpdate waits for the new pod to be Ready and the new pod waits for
+# a volume that will not detach.
+strategyType: Recreate
+
+# Rolls the pod when the branding or web assets change.
+#
+# WARNING: Not optional, and the failure without it is quiet. branding.xml is
+# written onto the PVC by the seed-branding initContainer, which only runs
+# at pod start, and the web assets are materialised into an emptyDir by
+# the same container. Editing either without this would leave a GitOps
+# controller reporting Synced while the running pod still serves the
+# previous logo and CSS.
+podAnnotations:
+  checksum/branding: '{{ toYaml .Values.branding | sha256sum }}'
+  checksum/webassets: '{{ toYaml .Values.webAssets | sha256sum }}'
+  checksum/moonfinicons: '{{ toYaml .Values.moonfinIcons | sha256sum }}'
+  # Velero file-system backup, named EXPLICITLY here because this chart
+  # does not use `persistence:` by default - a config PVC with an
+  # immutable spec typically has to be declared outside this chart (see
+  # the `volumes.config` comment below), so the derivation in
+  # common.deployment that covers every other chart cannot see it. Empty
+  # by default; a consuming GitOps repo names its own config volume here.
+  #
+  # WARNING: This is the live SQLite database, copied while Jellyfin is running,
+  # so it can be captured mid-write. A consistent copy is better taken
+  # from the app's own backup archives (see `jobs` below), written by the
+  # CronJobs. This protects against losing the volume; those protect
+  # against losing the database.
+  backup.velero.io/backup-volumes: ""
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8096
+        protocol: TCP
+
+ingress:
+  enabled: false
+  hosts: []
+
+startupProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  failureThreshold: 30
+
+# The Kubernetes defaults (timeoutSeconds 1, periodSeconds 10,
+# failureThreshold 3) are far too aggressive for a server whose storage may
+# stall under load (an NFS hiccup, a slow backup) without ever actually
+# crashing - see docs/JELLYFIN.md in a consuming GitOps repo for a worked
+# example of sizing this against measured backup durations.
+#
+# WARNING: The asymmetry between liveness and readiness here is deliberate and
+# worth keeping on any override: a restart cannot fix a storage stall or a
+# backup in progress, and actively harms by aborting whatever caused the
+# slow response. Withdrawing endpoints (readiness) is cheap and reversible;
+# SIGKILL (liveness) is neither.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 10
+  periodSeconds: 30
+  failureThreshold: 60
+  successThreshold: 1
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+  successThreshold: 1
+
+# Branding, taken from values rather than chart-bundled files - see
+# templates/theme-configmap.yaml for why. Empty by default: this chart
+# ships no theme of its own.
+branding:
+  loginDisclaimer: ""
+  # Embedded into branding.xml's CustomCss element. Must not contain
+  # < > or & - see templates/theme-configmap.yaml.
+  customCss: ""
+  splashscreenEnabled: false
+  # Points at a file uploaded through the dashboard, which lives on the
+  # config volume and is not managed by this chart.
+  splashscreenLocation: ""
+
+# Branding assets served at /web/sin/ (or wherever `branding.customCss`
+# points its @import rules). Base64-encoded, e.g. built with
+# `cat logo.png | base64 -w0`. Empty by default.
+webAssets:
+  data: {}
+
+# Icons for the Moonfin web app, written onto the PVC by seed-branding -
+# see templates/moonfin-icons-configmap.yaml. Empty by default.
+moonfinIcons:
+  data: {}
+
+# Additional volumes to mount in the Jellyfin pod.
+#
+# WARNING: config / media / cache are declared HERE because upstream's own chart
+# injects them automatically and this one does not. Omitting a config
+# volume override is the single most dangerous mistake a consumer can
+# make: Jellyfin would start with an empty writable-layer /config, create
+# a brand new database, and present itself as an unconfigured server -
+# losing every library, user and watch state until someone noticed the
+# volume was no longer mounted.
+#
+# Disabled/emptyDir by default - a consuming GitOps repo supplies its own
+# persistent config volume (typically declared OUTSIDE this chart if the
+# PVC is already bound and its spec is immutable - see
+# docs/COMMON-CHART.md) and its own media library mounts.
+#
+# Literal ConfigMap names below (jellyfin-web-assets, jellyfin-branding,
+# jellyfin-moonfin-icons, jellyfin-plugin-configs), NOT templated:
+# `volumes` is rendered by common.deployment without being tpl'd (unlike
+# initContainers, which explicitly is). These rely on the convention of
+# naming the Helm release after the chart - a consuming GitOps repo whose
+# release name differs from "jellyfin" must override every one of them to
+# match.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumes:
+  - name: config
+    emptyDir: {}
+  # Transcoding scratch and metadata cache. emptyDir on purpose: both are
+  # regenerable, and putting them on a network config volume would push
+  # transcode I/O across the network.
+  - name: media
+    emptyDir: {}
+  - name: cache
+    emptyDir: {}
+  # SIN branding assets served at /web/sin/*. Rendered by
+  # templates/theme-configmap.yaml from `webAssets.data` above.
+  #
+  # WARNING: TWO volumes for the web assets, and the indirection is load-bearing.
+  # A ConfigMap volume is not a directory of files - it is a directory of
+  # SYMLINKS into a timestamped ..data directory. Jellyfin's static file
+  # server does not follow them: it serves the link target STRING as the
+  # response body, so an asset comes back as a valid 200 whose body is the
+  # literal text "..data/<filename>" - a broken response with a success
+  # status. The initContainer copies through the symlinks into this
+  # emptyDir, so what ends up in the web root is real files.
+  - name: web-assets-src
+    configMap:
+      name: jellyfin-web-assets
+  - name: web-assets
+    emptyDir: {}
+  - name: branding
+    configMap:
+      name: jellyfin-branding
+  # Holds exactly one file: a patched copy of the image's own index.html,
+  # with icon <link> tags repointed at /web/sin/. See the seed-webindex
+  # initContainer for why it is rebuilt from the image on every start.
+  - name: web-index
+    emptyDir: {}
+  # Icons for the Moonfin web app. Rendered by
+  # templates/moonfin-icons-configmap.yaml; copied onto the PVC by
+  # seed-branding, not mounted - see that initContainer.
+  - name: moonfin-icons
+    configMap:
+      name: jellyfin-moonfin-icons
+  # Plugin inventory and settings, used only by the init containers below.
+  # Deliberately NOT mounted into the Jellyfin container - Jellyfin must
+  # keep owning these files at runtime. Empty by default.
+  - name: plugin-seed
+    configMap:
+      name: jellyfin-plugin-configs
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumeMounts:
+  - name: config
+    mountPath: "/config"
+  - name: media
+    mountPath: "/media"
+  - name: cache
+    mountPath: "/cache"
+  # Served at /web/sin/*. Jellyfin serves its web root as static files,
+  # subdirectories included, and /web/* needs no authentication - which is
+  # the point: the login page referencing these has no session yet.
+  #
+  # WARNING: A NEW subdirectory, never /jellyfin/jellyfin-web itself. The web
+  # root is the entire client - every chunk, every locale - so a volume
+  # over it would replace the application with a handful of theme files.
+  - name: web-assets
+    mountPath: /jellyfin/jellyfin-web/sin
+    readOnly: true
+  # The patched index.html, mounted over the image's copy as a SINGLE
+  # FILE.
+  #
+  # WARNING: subPath is what makes this safe. Without it, mounting this volume
+  # at /jellyfin/jellyfin-web/index.html would be a directory mount; with
+  # it, only that one path is replaced and the rest of the web root is
+  # untouched.
+  #
+  # WARNING: A subPath mount is resolved once, at container start, and never
+  # updates. That is fine here only because seed-webindex regenerates the
+  # file at every pod start and podAnnotations rolls the pod when
+  # webAssets/branding change. If those checksum annotations are ever
+  # removed, this silently freezes.
+  - name: web-index
+    mountPath: /jellyfin/jellyfin-web/index.html
+    subPath: index.html
+    readOnly: true
+
+nodeSelector: {}
+tolerations: []
+
+# WARNING: OVERRIDES the library default, which prefers anything that is NOT the
+# control plane (see common.affinity). Jellyfin wants the opposite when
+# transcoding is CPU-bound and the control-plane node is the fastest one
+# available - see docs/JELLYFIN.md in a consuming GitOps repo for a worked
+# example with real CPU comparisons. Not about memory: a transcoding
+# container's working set is mostly page cache from streaming media and is
+# reclaimed on demand.
+#
+# Still `preferred`, so it falls back to a worker rather than going
+# Pending.
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        preference:
+          matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+
+# Jellyfin plugin inventory and configuration.
+#
+# WHY THIS EXISTS. Everything Jellyfin knows about its plugins lives on
+# the config volume: the plugin binaries under /config/plugins, their
+# settings under /config/plugins/configurations, and the user database.
+# None of that is in git by default, so losing that volume means
+# reinstalling every plugin by hand and reconfiguring each one from
+# memory. `configMaps.plugin-configs` (below) and `pluginConfigs.managed`
+# exist so a consuming GitOps repo can capture that inventory as a
+# disaster-recovery record.
+#
+# This is a DISASTER-RECOVERY CAPTURE, not live configuration management.
+# Jellyfin owns these files at runtime and rewrites them whenever a
+# setting changes in the UI, so the init containers below only ever seed
+# what is MISSING, unless a file is explicitly listed in
+# `pluginConfigs.managed` - see that key's own comment.
+#
+# plugins.tsv is name<TAB>version<TAB>sourceUrl<TAB>md5. Pinning the URL
+# rather than resolving a manifest at runtime keeps the installer free of
+# a JSON parser and makes upgrades an explicit commit. Empty by default -
+# a consuming GitOps repo supplies its own captured inventory.
+configMaps:
+  plugin-configs:
+    data:
+      plugins.tsv: ""
+pluginConfigs:
+  # Plugin config files that git OWNS: seed-plugin-configs rewrites these
+  # on every pod start instead of only creating them when absent.
+  #
+  # WARNING: A UI change to a managed file is reverted on the next restart.
+  # Before adding a name here, capture the live file into the ConfigMap -
+  # otherwise whatever is on the volume and not in git is destroyed.
+  #
+  # WARNING: Changing the ConfigMap does NOT roll this pod, and that is
+  # deliberate: the seeders are seed-if-missing, so for every file except
+  # the managed ones a restart would achieve nothing, and a Jellyfin
+  # restart is not cheap (strategyType is Recreate, startup can take
+  # minutes). A managed file still lands on the next restart, not at sync
+  # time. If that trade is ever wrong for a given file, checksum ONLY the
+  # plugin-configs ConfigMap for it, not the whole chart.
+  managed: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: install-plugins
+    image: '{{ include "common.imageRef" (dict "ctx" . "key" "alpine") }}'
+    command: ['sh', '-c']
+    args:
+      - |
+        set -u
+        DEST=/config/plugins
+        mkdir -p "$DEST"
+        TAB=$(printf '\t')
+
+        # WARNING: ONE `rm -rf` IS NOT ENOUGH ON A NETWORK FILESYSTEM MOUNT.
+        #
+        # busybox `rm -rf` walks a directory with readdir while unlinking
+        # from it, and on a network filesystem the readdir cookie can go
+        # stale mid-walk - so entries are skipped and the final rmdir
+        # fails with "Directory not empty". This is not a race against
+        # another process; strategyType is Recreate, so there is no
+        # overlap with a previous pod.
+        #
+        # Each pass removes what the previous one missed. Returns false if
+        # the directory somehow survives, because a HALF-deleted plugin
+        # directory is worse than an untouched one - see the debris note
+        # below.
+        rm_tree() {
+            i=0
+            while [ -e "$1" ] && [ "$i" -lt 10 ]; do
+                rm -rf "$1" 2>/dev/null
+                i=$((i + 1))
+            done
+            [ ! -e "$1" ]
+        }
+
+        # has_assembly <dir> - does this directory hold a loadable plugin?
+        #
+        # Jellyfin plugins are .NET assemblies, and every plugin here
+        # keeps its DLLs at the top level (meta.json lists them by bare
+        # filename). A "<Name>_<version>" directory with no assembly
+        # cannot load, whatever else it contains.
+        has_assembly() {
+            for f in "$1"/*.dll; do
+                [ -f "$f" ] && return 0
+            done
+            # Nothing at the top level. Look deeper before calling it
+            # debris - deleting a working plugin would be far worse than
+            # keeping a broken one, and this path runs only for
+            # already-suspect directories.
+            [ -n "$(find "$1" -type f -name '*.dll' 2>/dev/null | head -n1)" ]
+        }
+
+        # Jellyfin discovers plugins by directory name: "<Name>_<version>".
+        # `inventory` prints one "<name><TAB><version>" row per INSTALLED
+        # plugin.
+        #
+        # The split is at the LAST underscore because plugin names contain
+        # both spaces and underscores, and the suffix must be
+        # dotted-numeric - "configurations" has no version and is not a
+        # plugin.
+        inventory() {
+            for d in "$DEST"/*_*; do
+                [ -d "$d" ] || continue
+                b=${d##*/}
+                case "${b##*_}" in ''|*[!0-9.]*) continue ;; esac
+                has_assembly "$d" || continue
+                printf '%s\t%s\n' "${b%_*}" "${b##*_}"
+            done
+        }
+
+        # WARNING: A PLUGIN DIRECTORY WITH NO ASSEMBLY IS DEBRIS, AND LEAVING IT
+        # IN PLACE MAKES JELLYFIN DELETE THE GOOD COPY. Jellyfin's own
+        # DiscoverPlugins() can see two directories for one plugin, pick
+        # the WRONG one to clean up, and delete the assembly out of the
+        # good copy - marking its meta.json "status": "Deleted".
+        #
+        # Debris must also not count as installed, or the seeder below
+        # skips the reinstall forever and the plugin stays silently
+        # missing.
+        for d in "$DEST"/*_*; do
+            [ -d "$d" ] || continue
+            b=${d##*/}
+            case "${b##*_}" in ''|*[!0-9.]*) continue ;; esac
+            has_assembly "$d" && continue
+            if rm_tree "$d"; then
+                echo "debris    $b (no assembly, removed)"
+            else
+                echo "DEBRIS STUCK (Jellyfin may delete a good copy)  $b"
+            fi
+        done
+
+        # WARNING: ONE PLUGIN AT TWO VERSIONS IS NOT A HARMLESS LEFTOVER - IT
+        # DESTROYS THAT PLUGIN'S CONFIG.
+        #
+        # Jellyfin loads every directory it finds. A plugin present twice
+        # is loaded twice, into two PluginLoadContexts, under one GUID -
+        # so its configuration type exists twice and is not castable to
+        # itself, and BasePlugin.LoadConfiguration()'s SaveConfiguration()
+        # throws mid-write, leaving the settings file as a truncated stub.
+        # The config is DESTROYED, not merely unreadable, and because this
+        # repeats on every boot, any backup the plugin keeps is
+        # overwritten with the same stub.
+        #
+        # Keep the highest version, delete the rest. Jellyfin attempts
+        # this itself on update, but it cannot win a race against an init
+        # container that re-creates the directory it just removed - and
+        # `rm` on a network filesystem mount can silly-rename a file the
+        # server still has open.
+        inventory | cut -f1 | sort -u | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            vs=$(inventory | awk -F"$TAB" -v n="$n" '$1 == n { print $2 }' | sort -V)
+            [ "$(echo "$vs" | wc -l)" -gt 1 ] || continue
+            keep=$(echo "$vs" | tail -n1)
+            echo "$vs" | while IFS= read -r v; do
+                [ "$v" != "$keep" ] || continue
+                if rm_tree "$DEST/${n}_${v}"; then
+                    echo "pruned    $n $v (superseded by $keep)"
+                else
+                    echo "PRUNE FAILED (Jellyfin may delete $keep)  $n $v"
+                fi
+            done
+        done
+
+        INV=$(mktemp)
+        inventory > "$INV"
+
+        # WARNING: `|| [ -n "$name" ]` is REQUIRED, not defensive noise.
+        #
+        # `read` returns non-zero once it hits EOF, even when it has just
+        # read a final line that lacks a trailing newline - and it
+        # populates the variables before doing so. A plain `while read`
+        # therefore drops the LAST ROW of any such file, silently: no
+        # error, the plugin just never appears.
+        while IFS="$TAB" read -r name version url md5 || [ -n "${name:-}" ]; do
+            [ -n "${name:-}" ] || continue
+            case "$name" in \#*) continue ;; esac
+
+            # WARNING: "IS THIS PLUGIN INSTALLED?", NOT "IS THIS EXACT VERSION
+            # INSTALLED?".
+            #
+            # The pinned version is a disaster-recovery floor, not the
+            # desired version. Plugins are added and upgraded through the
+            # Jellyfin UI, and Jellyfin auto-updates them on its own, so
+            # these rows go stale BY DESIGN and are refreshed by a manual
+            # re-capture.
+            #
+            # A version-exact test turns that expected drift into a
+            # reinstall of the OLD version NEXT TO the new one on every
+            # single pod start, which is the duplicate-load failure the
+            # pruner above exists to clean up.
+            have=$(awk -F"$TAB" -v n="$name" '$1 == n { print $2 }' "$INV")
+            if [ -n "$have" ]; then
+                echo "present   $name $have"
+                continue
+            fi
+
+            tmp=$(mktemp -d)
+            if ! wget -q -O "$tmp/p.zip" "$url"; then
+                echo "DOWNLOAD FAILED (skipping)  $name $version"
+                rm -rf "$tmp"; continue
+            fi
+
+            # A truncated download that unpacks anyway would leave a
+            # plugin Jellyfin cannot load, so the checksum is enforced
+            # rather than advisory.
+            #
+            # WARNING: Folded to lowercase before comparing: manifests do not
+            # agree on case for their published md5 values.
+            sum=$(md5sum "$tmp/p.zip" | cut -d' ' -f1 | tr 'A-Z' 'a-z')
+            if [ "$sum" != "$(echo "$md5" | tr 'A-Z' 'a-z')" ]; then
+                echo "CHECKSUM MISMATCH (skipping)  $name $version"
+                rm -rf "$tmp"; continue
+            fi
+
+            dir="$DEST/${name}_${version}"
+            mkdir -p "$dir"
+            if ! unzip -q -o "$tmp/p.zip" -d "$dir"; then
+                echo "UNPACK FAILED (skipping)  $name $version"
+                rm_tree "$dir"
+                rm -rf "$tmp"; continue
+            fi
+
+            # WARNING: An unpack that succeeds but yields no assembly would be
+            # removed as debris on the next boot and downloaded again on
+            # the one after - a silent loop, with the plugin never
+            # loading in between. Say so loudly instead.
+            if has_assembly "$dir"; then
+                echo "installed $name $version"
+                printf '%s\t%s\n' "$name" "$version" >> "$INV"
+            else
+                echo "NO ASSEMBLY IN ARCHIVE (check the pinned URL)  $name $version"
+            fi
+            rm -rf "$tmp"
+        done < /seed/plugins.tsv
+        rm -f "$INV"
+        exit 0
+    volumeMounts:
+      - name: config
+        mountPath: /config
+      - name: plugin-seed
+        mountPath: /seed
+        readOnly: true
+  - name: seed-plugin-configs
+    image: '{{ include "common.imageRef" (dict "ctx" . "key" "alpine") }}'
+    command: ['sh', '-c']
+    args:
+      - |
+        set -u
+        DEST=/config/plugins/configurations
+        mkdir -p "$DEST"
+
+        # Credentials are held out of the ConfigMap as __NAME__
+        # placeholders and filled from a sealed/encrypted Secret, keyed by
+        # file name.
+        #
+        # TWO escaping passes, in this order, and both are load-bearing:
+        #
+        #  1. XML. These values land in element text, so a secret
+        #     containing & or < makes the ENTIRE file unparseable - and
+        #     Jellyfin's response to an unparseable plugin config is to
+        #     run the plugin on defaults, with no destinations, silently.
+        #  2. sed, on the result, so & | or \ in the value (including the
+        #     & just introduced by step 1) cannot corrupt the
+        #     replacement.
+        render() {
+            cp "$1" "$2"
+            for s in /seed-secrets/*; do
+                [ -e "$s" ] || continue
+                k=$(basename "$s")
+                v=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "$s" \
+                    | sed -e 's/[&|\\]/\\&/g' | tr -d '\n')
+                sed -i "s|__${k}__|${v}|g" "$2"
+            done
+        }
+
+        # Two different contracts, deliberately.
+        #
+        # Default is SEED-IF-MISSING: the ConfigMap is a disaster-recovery
+        # capture and the volume is the source of truth, so a plugin
+        # configured in the UI is never stomped.
+        #
+        # The catch is that this makes those entries WRITE-ONLY from git:
+        # edit one and the change syncs green and reaches nothing. Files
+        # listed in pluginConfigs.managed opt out - they are rewritten on
+        # every start, so git wins and a UI edit to them survives only
+        # until the next restart. Opt in per file, and only after
+        # capturing the live file first.
+        MANAGED=" {{ .Values.pluginConfigs.managed | join " " }} "
+
+        for src in /seed/*.xml; do
+            [ -e "$src" ] || continue
+            f=$(basename "$src")
+
+            case "$MANAGED" in
+                *" $f "*)
+                    # Render aside and only then move into place. A
+                    # managed file is the one case where this script
+                    # DESTROYS working config, so it has to refuse to
+                    # install a file that lost its root element.
+                    render "$src" "$DEST/$f.new"
+                    if grep -q '</PluginConfiguration>' "$DEST/$f.new"; then
+                        mv "$DEST/$f.new" "$DEST/$f"
+                        echo "managed  $f"
+                    else
+                        rm -f "$DEST/$f.new"
+                        echo "REFUSED (not well-formed, keeping existing)  $f"
+                    fi
+                    continue
+                    ;;
+            esac
+
+            if [ -e "$DEST/$f" ]; then
+                echo "present  $f"
+                continue
+            fi
+            render "$src" "$DEST/$f"
+            echo "seeded   $f"
+        done
+        exit 0
+    volumeMounts:
+      - name: config
+        mountPath: /config
+      - name: plugin-seed
+        mountPath: /seed
+        readOnly: true
+  # SIN branding. Unlike the two plugin seeders above, this one
+  # overwrites on EVERY start - git is authoritative for branding.xml, so
+  # edits made in Dashboard -> General -> Branding are reverted at the
+  # next restart. That is the right contract here because branding.xml
+  # holds no runtime state.
+  #
+  # WARNING: Jellyfin reads this at startup only, which is why it is an
+  # initContainer rather than a plain subPath mount: mounting a ConfigMap
+  # over a single file inside /config would make that path read-only, and
+  # Jellyfin rewrites branding.xml whenever anything else in the
+  # dashboard is saved - it would fail the save rather than just ignoring
+  # the change.
+  - name: seed-branding
+    image: '{{ include "common.imageRef" (dict "ctx" . "key" "alpine") }}'
+    command: ['sh', '-c']
+    args:
+      - |
+        set -eu
+        mkdir -p /config/config
+        cp /branding-src/branding.xml /config/config/branding.xml
+        echo "branding.xml written: $(wc -c < /config/config/branding.xml) bytes"
+
+        # Dereference the ConfigMap symlinks into real files - see the
+        # volumes section for why. cp without -d follows them, which is
+        # what is wanted here: the destination must contain the image
+        # data itself, not a link. `|| true`: an empty web-assets
+        # ConfigMap (no branding configured) is not an error.
+        cp -L /web-assets-src/* /web-assets/ 2>/dev/null || true
+        echo "web assets materialised:"
+        ls -l /web-assets/ 2>/dev/null || true
+
+        # --- Moonfin icons -------------------------------------------------
+        #
+        # The Moonfin web app is served by the Moonbase plugin FROM THE
+        # VOLUME, not from the image, so its icons cannot be mounted the
+        # way the Jellyfin ones are - they have to be written into the
+        # plugin's own directory. Moonfin's manifest.json references them
+        # by relative path, so the filenames are fixed and the
+        # destination is not ours to choose.
+        #
+        # WARNING: Globbed on Moonbase_* rather than a pinned version. The
+        # directory carries the plugin version (Moonbase_2.2.0.0), so a
+        # pinned path would quietly stop matching after any plugin update
+        # and the icons would revert with nothing in any log.
+        #
+        # WARNING: Re-copied on EVERY start, deliberately. A plugin update
+        # installs a fresh frontend/ and takes the stock icons with it;
+        # this restores them at the next restart.
+        #
+        # Absence is NOT an error, on either side: Moonbase may
+        # legitimately not be installed, and moonfinIcons.data is empty by
+        # default. Failing here would crash-loop the whole server over a
+        # missing PWA icon.
+        for FE in /config/plugins/Moonbase_*/frontend; do
+            [ -d "$FE" ] || continue
+            [ -e /moonfin-icons/favicon.png ] || continue
+            mkdir -p "$FE/icons"
+            cp -L /moonfin-icons/favicon.png "$FE/favicon.png"
+            for I in Icon-192 Icon-512 Icon-maskable-192 Icon-maskable-512; do
+                [ -e "/moonfin-icons/$I.png" ] || continue
+                cp -L "/moonfin-icons/$I.png" "$FE/icons/$I.png"
+            done
+            echo "moonfin icons written to $FE"
+        done
+    volumeMounts:
+      - name: config
+        mountPath: /config
+      - name: branding
+        mountPath: /branding-src
+        readOnly: true
+      - name: web-assets-src
+        mountPath: /web-assets-src
+        readOnly: true
+      - name: web-assets
+        mountPath: /web-assets
+      - name: moonfin-icons
+        mountPath: /moonfin-icons
+        readOnly: true
+  # Repoint the browser-tab icon and the iOS home-screen icon at custom
+  # artwork, by patching the image's own index.html.
+  #
+  # WARNING: WHY PATCHING IS THE ONLY OPTION. Jellyfin's icons are webpack
+  # assets with a content hash in the filename, which changes with every
+  # build - so there is no stable path to mount over. index.html itself
+  # is NOT hashed, which makes it the one stable anchor. Jellyfin also
+  # serves index.html verbatim from disk - the branding CSS is fetched
+  # separately from /Branding/Css at runtime, so nothing is injected
+  # server-side that this could interfere with.
+  #
+  # WARNING: THE IMAGE HERE MUST BE THE SERVER'S IMAGE, hence the template.
+  # index.html names the hashed JS and CSS bundles for its own build;
+  # patching a copy from a different version would reference chunks that
+  # do not exist in the running web root and break the entire client.
+  # Values are run through tpl, so this follows whatever digest an image
+  # updater last wrote.
+  #
+  # No-op by default: the sed substitutions target `sin/sin-favicon.ico`
+  # etc, which only exist once a consumer populates `webAssets.data` with
+  # those filenames - see the volumes/branding comments above.
+  - name: seed-webindex
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    imagePullPolicy: IfNotPresent
+    command: ['sh', '-c']
+    args:
+      - |
+        set -eu
+        SRC=/jellyfin/jellyfin-web/index.html
+        OUT=/web-index/index.html
+
+        # Start from the image's own copy, every time. This is what keeps
+        # the patch version-agnostic: an upstream index.html change
+        # arrives normally and the substitutions are re-applied on top of
+        # it.
+        cp "$SRC" "$OUT"
+
+        # Match any hash, not the current one. `|| true` because a failed
+        # substitution must degrade to the stock icon, never to a
+        # crash-loop. There is no <base> tag in this document, so these
+        # relative paths resolve against /web/.
+        sed -i -E 's#href="favicon\.[A-Za-z0-9]+\.ico"#href="sin/sin-favicon.ico"#' "$OUT" || true
+        sed -i -E 's#href="touchicon\.[A-Za-z0-9]+\.png"#href="sin/sin-touchicon.png"#' "$OUT" || true
+        # The Windows tile is a <meta content=...>, not a <link href=...>,
+        # so it needs its own expression.
+        sed -i -E 's#content="touchicon144\.[A-Za-z0-9]+\.png"#content="sin/sin-touchicon.png"#' "$OUT" || true
+
+        # WARNING: Sanity-check before this file is allowed to shadow the real
+        # one. A truncated or mangled index.html takes the whole web UI
+        # down, and this mount would otherwise serve it happily. reactRoot
+        # is the mount point the client boots into; if it survived, the
+        # document did.
+        if ! grep -q 'id="reactRoot"' "$OUT"; then
+            echo "patched index.html failed its sanity check - restoring the original"
+            cp "$SRC" "$OUT"
+        fi
+
+        echo "index.html: $(wc -c < "$OUT") bytes"
+        echo "icons now: $(grep -oE 'href="(sin/)?[^"]*(ico|touchicon[^"]*)"' "$OUT" | tr '\n' ' ')"
+    volumeMounts:
+      - name: web-index
+        mountPath: /web-index
+
+# Jellyfin backup automation, disabled by default.
+#
+# Why CronJobs rather than a Jellyfin setting: Jellyfin 12's backup API
+# (POST /Backup/Create) is on-demand only. It has no scheduler and no
+# retention policy, so both have to live here. A consuming GitOps repo
+# enables these and supplies real NFS/storage mounts, a real API key
+# Secret, and schedules that do not collide with the rest of its backup
+# window.
+jobs:
+  backup-db:
+    enabled: false
+    kind: CronJob
+    schedule: "30 3 * * *"
+    concurrencyPolicy: Forbid
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 3
+    startingDeadlineSeconds: 3600
+    backoffLimit: 2
+    restartPolicy: OnFailure
+    image: '{{ include "common.imageRef" (dict "ctx" . "key" "backup") }}'
+    imagePullPolicy: IfNotPresent
+    command: ["/bin/sh", "-c"]
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    env:
+      - name: JELLYFIN_API_KEY
+        value: ""
+      - name: TIER
+        value: "db"
+      - name: KEEP
+        value: "14"
+      - name: BACKUP_OPTIONS
+        value: '{"Metadata":false,"Trickplay":false,"Subtitles":false,"Database":true}'
+      - name: CURL_MAX_TIME
+        value: "1800"
+    script: |
+      set -eu
+
+      STAGE=/staging/data/backups   # where Jellyfin writes today
+      DEST=/backup                  # where archives must end up
+
+      log() { echo "[$(date -Is)] $*"; }
+
+      [ -d "$DEST" ] || { log "FATAL: $DEST is not mounted" >&2; exit 1; }
+
+      # --- 0. adopt anything left by an earlier failed run -------
+      # An UNTAGGED archive present before we create ours is by
+      # definition from a previous attempt. Move it onto the backup
+      # share so it stops filling the staging share.
+      #
+      # Deliberately NOT deleted. One of these may be the only
+      # full/metadata backup that exists anywhere, and a "keep the
+      # N newest" rule would silently destroy it. Orphans are
+      # reported instead, so a human decides.
+      orphans=0
+      for dir in "$STAGE" "$DEST"; do
+        [ -d "$dir" ] || continue
+        for f in "$dir"/jellyfin-backup-*.zip; do
+          [ -e "$f" ] || continue
+          b=${f##*/}
+          if [ "$dir" = "$DEST" ]; then
+            mv -f -- "$f" "$DEST/orphan-$b"
+          else
+            cp -f -- "$f" "$DEST/.tmp-orphan-$b"
+            mv -f -- "$DEST/.tmp-orphan-$b" "$DEST/orphan-$b"
+            rm -f -- "$f"
+          fi
+          log "adopted orphan: $b"
+          orphans=$((orphans + 1))
+        done
+      done
+      [ "$orphans" -eq 0 ] || \
+        log "WARNING: adopted $orphans orphaned archive(s) from earlier failed runs - review and delete by hand"
+
+      # --- 1. ask Jellyfin for a backup --------------------------
+      log "starting $TIER backup"
+      code=$(curl -sS -o /tmp/out.json -w '%{http_code}' \
+        -X POST \
+        -H "Authorization: MediaBrowser Token=${JELLYFIN_API_KEY}" \
+        -H "Content-Type: application/json" \
+        --max-time "$CURL_MAX_TIME" \
+        -d "$BACKUP_OPTIONS" \
+        "http://jellyfin:8096/Backup/Create")
+
+      log "HTTP ${code}"
+      cat /tmp/out.json 2>/dev/null || true
+      echo
+
+      # 2xx only. Without this an auth failure would look like success.
+      case "$code" in
+        2*) log "backup created" ;;
+        *)  log "FAILED (HTTP ${code})" >&2; exit 1 ;;
+      esac
+
+      # Response is one object carrying
+      #   "Path":".../data/backups/jellyfin-backup-<ts>.zip"
+      src=$(sed -n 's/.*"Path":"\([^"]*\)".*/\1/p' /tmp/out.json | sed 's#.*/##')
+      [ -n "$src" ] || { log "FATAL: no Path in API response" >&2; exit 1; }
+
+      # --- 2. wait for the archive to become visible -------------
+      # It may be written through a DIFFERENT storage client than
+      # this pod's, so it does not necessarily appear the instant
+      # the API returns. Both locations are polled: which one the
+      # server actually used can depend on mount shadowing, and
+      # checking both makes this job correct regardless.
+      found=""
+      i=0
+      while [ "$i" -lt 60 ]; do
+        if [ -f "$STAGE/$src" ]; then found="$STAGE/$src"; break; fi
+        if [ -f "$DEST/$src" ];  then found="$DEST/$src";  break; fi
+        i=$((i + 1))
+        sleep 5
+      done
+      [ -n "$found" ] || {
+        log "FATAL: $src appeared in neither $STAGE nor $DEST after 300s" >&2
+        exit 1
+      }
+      log "located $found"
+
+      # --- 3. put it on the backup share, tagged by tier ---------
+      # Jellyfin names every archive jellyfin-backup-<ts>.zip
+      # regardless of contents, so db and full runs are otherwise
+      # indistinguishable on disk and cannot be pruned
+      # independently. Copy to a temp name first so an interrupted
+      # transfer can never be mistaken for a complete archive.
+      if [ "$found" = "$DEST/$src" ]; then
+        mv -f -- "$found" "$DEST/${TIER}-${src}"
+      else
+        cp -f -- "$found" "$DEST/.tmp-${TIER}-${src}"
+        mv -f -- "$DEST/.tmp-${TIER}-${src}" "$DEST/${TIER}-${src}"
+        rm -f -- "$found"
+      fi
+      log "stored ${TIER}-${src} ($(du -h "$DEST/${TIER}-${src}" | cut -f1))"
+
+      # --- 4. retention ------------------------------------------
+      cd "$DEST"
+      ls -1t "${TIER}"-jellyfin-backup-*.zip 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r f; do
+        log "pruning ${f}"
+        rm -f -- "$f"
+      done
+      # A .tmp-* left behind is a transfer that died mid-copy.
+      rm -f -- .tmp-*.zip 2>/dev/null || true
+
+      df -h "$DEST" | tail -1
+      log "done"
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    volumeMounts:
+      - name: backup
+        mountPath: /backup
+      - name: staging
+        mountPath: /staging
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    volumes:
+      - name: backup
+        emptyDir: {}
+      - name: staging
+        emptyDir: {}
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+  backup-full:
+    enabled: false
+    kind: CronJob
+    schedule: "30 4 * * 0"
+    concurrencyPolicy: Forbid
+    successfulJobsHistoryLimit: 2
+    failedJobsHistoryLimit: 2
+    startingDeadlineSeconds: 3600
+    backoffLimit: 1
+    restartPolicy: OnFailure
+    image: '{{ include "common.imageRef" (dict "ctx" . "key" "backup") }}'
+    imagePullPolicy: IfNotPresent
+    command: ["/bin/sh", "-c"]
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    env:
+      - name: JELLYFIN_API_KEY
+        value: ""
+      - name: TIER
+        value: "full"
+      - name: KEEP
+        value: "2"
+      # Trickplay excluded: regenerable and large. Subtitles included:
+      # often externally-sourced, not regenerable.
+      - name: BACKUP_OPTIONS
+        value: '{"Metadata":true,"Trickplay":false,"Subtitles":true,"Database":true}'
+      - name: CURL_MAX_TIME
+        value: "10800"
+    script: |
+      set -eu
+
+      STAGE=/staging/data/backups
+      DEST=/backup
+
+      log() { echo "[$(date -Is)] $*"; }
+
+      [ -d "$DEST" ] || { log "FATAL: $DEST is not mounted" >&2; exit 1; }
+
+      # Identical logic to the db job above, different tier. Orphans are
+      # adopted onto the backup share, never deleted.
+      orphans=0
+      for dir in "$STAGE" "$DEST"; do
+        [ -d "$dir" ] || continue
+        for f in "$dir"/jellyfin-backup-*.zip; do
+          [ -e "$f" ] || continue
+          b=${f##*/}
+          if [ "$dir" = "$DEST" ]; then
+            mv -f -- "$f" "$DEST/orphan-$b"
+          else
+            cp -f -- "$f" "$DEST/.tmp-orphan-$b"
+            mv -f -- "$DEST/.tmp-orphan-$b" "$DEST/orphan-$b"
+            rm -f -- "$f"
+          fi
+          log "adopted orphan: $b"
+          orphans=$((orphans + 1))
+        done
+      done
+      [ "$orphans" -eq 0 ] || \
+        log "WARNING: adopted $orphans orphaned archive(s) from earlier failed runs - review and delete by hand"
+
+      log "starting $TIER backup (data + metadata)"
+      code=$(curl -sS -o /tmp/out.json -w '%{http_code}' \
+        -X POST \
+        -H "Authorization: MediaBrowser Token=${JELLYFIN_API_KEY}" \
+        -H "Content-Type: application/json" \
+        --max-time "$CURL_MAX_TIME" \
+        -d "$BACKUP_OPTIONS" \
+        "http://jellyfin:8096/Backup/Create")
+
+      log "HTTP ${code}"
+      cat /tmp/out.json 2>/dev/null || true
+      echo
+
+      case "$code" in
+        2*) log "backup created" ;;
+        *)  log "FAILED (HTTP ${code})" >&2; exit 1 ;;
+      esac
+
+      src=$(sed -n 's/.*"Path":"\([^"]*\)".*/\1/p' /tmp/out.json | sed 's#.*/##')
+      [ -n "$src" ] || { log "FATAL: no Path in API response" >&2; exit 1; }
+
+      found=""
+      i=0
+      while [ "$i" -lt 60 ]; do
+        if [ -f "$STAGE/$src" ]; then found="$STAGE/$src"; break; fi
+        if [ -f "$DEST/$src" ];  then found="$DEST/$src";  break; fi
+        i=$((i + 1))
+        sleep 5
+      done
+      [ -n "$found" ] || {
+        log "FATAL: $src appeared in neither $STAGE nor $DEST after 300s" >&2
+        exit 1
+      }
+      log "located $found"
+
+      if [ "$found" = "$DEST/$src" ]; then
+        mv -f -- "$found" "$DEST/${TIER}-${src}"
+      else
+        cp -f -- "$found" "$DEST/.tmp-${TIER}-${src}"
+        mv -f -- "$DEST/.tmp-${TIER}-${src}" "$DEST/${TIER}-${src}"
+        rm -f -- "$found"
+      fi
+      log "stored ${TIER}-${src} ($(du -h "$DEST/${TIER}-${src}" | cut -f1))"
+
+      cd "$DEST"
+      ls -1t "${TIER}"-jellyfin-backup-*.zip 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r f; do
+        log "pruning ${f}"
+        rm -f -- "$f"
+      done
+      rm -f -- .tmp-*.zip 2>/dev/null || true
+
+      df -h "$DEST" | tail -1
+      log "done"
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    volumeMounts:
+      - name: backup
+        mountPath: /backup
+      - name: staging
+        mountPath: /staging
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    volumes:
+      - name: backup
+        emptyDir: {}
+      - name: staging
+        emptyDir: {}
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+
+# Left at the chart default; a consuming GitOps repo's own ApplicationSet
+# typically supplies the write-back configuration for a local chart - see
+# charts/common's own values.yaml for the shape.
+imageUpdater:
+  enabled: false
+
+serviceAccount:
+  create: true
+  automount: true
+
+# Deliberately NO memory limit. Transcoding spikes are large and
+# unpredictable, and a wrong ceiling turns a heavy transcode into an
+# OOMKill mid-playback. No cpu limit either - CFS throttling starves the
+# health endpoint and shows up as mysterious probe failures rather than as
+# slowness.
+resources:
+  requests:
+    cpu: 1050m
+    memory: 4096Mi
+
+# Must stay disabled: a second replica would fight over one RWO config
+# volume.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80

@@ -1,0 +1,52 @@
+suite: jellyfin deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: runs the four plugin/branding init containers in order
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: install-plugins
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: seed-plugin-configs
+      - equal:
+          path: spec.template.spec.initContainers[2].name
+          value: seed-branding
+      - equal:
+          path: spec.template.spec.initContainers[3].name
+          value: seed-webindex
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "10.11.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jellyfin/jellyfin:10.11.0
+
+  - it: seed-webindex runs the SAME image as the main container, not the alpine utility image
+    set:
+      image.tag: "10.11.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[3].image
+          value: ghcr.io/jellyfin/jellyfin:10.11.0
+
+  - it: mounts the web-index file with subPath, over the image's own index.html
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: web-index
+            mountPath: /jellyfin/jellyfin-web/index.html
+            subPath: index.html
+            readOnly: true

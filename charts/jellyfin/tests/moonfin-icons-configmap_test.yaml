@@ -1,0 +1,22 @@
+suite: jellyfin moonfin icons configmap
+templates:
+  - templates/moonfin-icons-configmap.yaml
+tests:
+  - it: renders nothing when moonfinIcons.data is empty
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a server-side-applied ConfigMap when data is set
+    set:
+      moonfinIcons.data:
+        favicon.png: dGVzdA==
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-options"]
+          value: ServerSideApply=true
+      - equal:
+          path: binaryData["favicon.png"]
+          value: dGVzdA==

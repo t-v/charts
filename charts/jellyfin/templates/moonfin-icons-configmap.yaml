@@ -1,0 +1,49 @@
+{{- /*
+  Icons for the Moonfin web app (the Moonbase plugin's separate front end,
+  served at /Moonfin/Web/ - NOT the stock Jellyfin web UI), taken from
+  values rather than files/ - see templates/theme-configmap.yaml for why.
+
+  WARNING: WHY THIS IS A SECOND ConfigMap RATHER THAN MORE KEYS IN web-assets.
+
+  Two reasons, and the first one is hard:
+
+    1. BUDGET. A theme's own web-assets ConfigMap can already be most of
+       the way to the 1 MiB ConfigMap limit on its own. Splitting gives
+       each its own 1 MiB.
+    2. DESTINATION. Everything in web-assets is published read-only under
+       the Jellyfin web root. These files are not served from there at
+       all - they have to be written INTO the plugin's own directory on
+       the PVC, because Moonfin's manifest.json references them by
+       relative path (icons/Icon-192.png) and that resolves under
+       /Moonfin/Web/.
+
+  Disabled by default (no data) - a consuming GitOps repo wanting Moonfin
+  icons provides base64 content through `moonfinIcons.data`, keyed by the
+  exact filenames Moonfin's own manifest.json expects: favicon.png,
+  Icon-192.png, Icon-512.png, Icon-maskable-192.png,
+  Icon-maskable-512.png.
+*/}}
+{{- if .Values.moonfinIcons.data }}
+{{- $bytes := 0 }}
+{{- range $name, $b64 := .Values.moonfinIcons.data }}
+{{- $bytes = add $bytes (len $b64) }}
+{{- end }}
+{{- if gt (int $bytes) 1000000 }}
+{{- fail (printf "moonfinIcons.data totals %d encoded bytes, over the 1 MiB ConfigMap limit - re-quantise them rather than splitting" (int $bytes)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-moonfin-icons
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+  annotations:
+    # Same reasoning as the web-assets ConfigMap: a controller's default
+    # client-side apply keeps a full copy of the object in an annotation,
+    # and annotations are capped at 256 KiB.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+binaryData:
+  {{- range $name, $b64 := .Values.moonfinIcons.data }}
+  {{ $name }}: {{ $b64 | quote }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,25 @@
+suite: jellyfin backup jobs
+templates:
+  - templates/jobs.yaml
+tests:
+  - it: renders no backup CronJobs by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders both backup CronJobs when enabled, with distinct tiers
+    set:
+      jobs:
+        backup-db:
+          enabled: true
+        backup-full:
+          enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: CronJob
+        documentIndex: 0
+      - isKind:
+          of: CronJob
+        documentIndex: 1

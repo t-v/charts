@@ -1,0 +1,53 @@
+suite: jellyfin theme configmap
+templates:
+  - templates/theme-configmap.yaml
+tests:
+  - it: renders only the branding ConfigMap when webAssets.data is empty
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-jellyfin-branding
+
+  - it: renders an empty but well-formed branding.xml by default
+    asserts:
+      - matchRegex:
+          path: data["branding.xml"]
+          pattern: '<CustomCss>'
+      - matchRegex:
+          path: data["branding.xml"]
+          pattern: '<SplashscreenEnabled>false</SplashscreenEnabled>'
+
+  - it: renders a server-side-applied web-assets ConfigMap when data is set
+    set:
+      webAssets.data:
+        theme.css: dGVzdA==
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: the web-assets ConfigMap is server-side-applied and carries the binary data
+    set:
+      webAssets.data:
+        theme.css: dGVzdA==
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-jellyfin-web-assets
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-options"]
+          value: ServerSideApply=true
+      - equal:
+          path: binaryData["theme.css"]
+          value: dGVzdA==
+
+  - it: fails the render when customCss contains an unescaped XML special character
+    set:
+      branding.customCss: "a & b"
+    asserts:
+      - failedTemplate:
+          errorMessage: "branding.customCss contains < > or & which would produce invalid branding.xml - keep it an @import stub and put real rules in the files it imports"

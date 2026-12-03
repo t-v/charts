@@ -1,0 +1,1285 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "WARNING: OVERRIDES the library default, which prefers anything that is NOT the\ncontrol plane (see common.affinity). Jellyfin wants the opposite when\ntranscoding is CPU-bound and the control-plane node is the fastest one\navailable - see docs/JELLYFIN.md in a consuming GitOps repo for a worked\nexample with real CPU comparisons. Not about memory: a transcoding\ncontainer's working set is mostly page cache from streaming media and is\nreclaimed on demand.\n\nStill `preferred`, so it falls back to a worker rather than going\nPending.",
+      "properties": {
+        "nodeAffinity": {
+          "properties": {
+            "preferredDuringSchedulingIgnoredDuringExecution": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "preference": {
+                        "properties": {
+                          "matchExpressions": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "properties": {
+                                    "key": {
+                                      "default": "node-role.kubernetes.io/control-plane",
+                                      "title": "key",
+                                      "type": "string"
+                                    },
+                                    "operator": {
+                                      "default": "Exists",
+                                      "title": "operator",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "operator"
+                                  ],
+                                  "type": "object"
+                                }
+                              ],
+                              "required": []
+                            },
+                            "title": "matchExpressions",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "matchExpressions"
+                        ],
+                        "title": "preference",
+                        "type": "object"
+                      },
+                      "weight": {
+                        "default": 100,
+                        "title": "weight",
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "weight",
+                      "preference"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "preferredDuringSchedulingIgnoredDuringExecution",
+              "type": "array"
+            }
+          },
+          "required": [
+            "preferredDuringSchedulingIgnoredDuringExecution"
+          ],
+          "title": "nodeAffinity",
+          "type": "object"
+        }
+      },
+      "required": [
+        "nodeAffinity"
+      ],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "description": "Must stay disabled: a second replica would fight over one RWO config\nvolume.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "branding": {
+      "description": "Branding, taken from values rather than chart-bundled files - see\ntemplates/theme-configmap.yaml for why. Empty by default: this chart\nships no theme of its own.",
+      "properties": {
+        "customCss": {
+          "default": "",
+          "description": "Embedded into branding.xml's CustomCss element. Must not contain\n\u003c \u003e or \u0026 - see templates/theme-configmap.yaml.",
+          "title": "customCss",
+          "type": "string"
+        },
+        "loginDisclaimer": {
+          "default": "",
+          "title": "loginDisclaimer",
+          "type": "string"
+        },
+        "splashscreenEnabled": {
+          "default": false,
+          "title": "splashscreenEnabled",
+          "type": "boolean"
+        },
+        "splashscreenLocation": {
+          "default": "",
+          "description": "Points at a file uploaded through the dashboard, which lives on the\nconfig volume and is not managed by this chart.",
+          "title": "splashscreenLocation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "loginDisclaimer",
+        "customCss",
+        "splashscreenEnabled",
+        "splashscreenLocation"
+      ],
+      "title": "branding",
+      "type": "object"
+    },
+    "configMaps": {
+      "description": "Jellyfin plugin inventory and configuration.\n\nWHY THIS EXISTS. Everything Jellyfin knows about its plugins lives on\nthe config volume: the plugin binaries under /config/plugins, their\nsettings under /config/plugins/configurations, and the user database.\nNone of that is in git by default, so losing that volume means\nreinstalling every plugin by hand and reconfiguring each one from\nmemory. `configMaps.plugin-configs` (below) and `pluginConfigs.managed`\nexist so a consuming GitOps repo can capture that inventory as a\ndisaster-recovery record.\n\nThis is a DISASTER-RECOVERY CAPTURE, not live configuration management.\nJellyfin owns these files at runtime and rewrites them whenever a\nsetting changes in the UI, so the init containers below only ever seed\nwhat is MISSING, unless a file is explicitly listed in\n`pluginConfigs.managed` - see that key's own comment.\n\nplugins.tsv is name\u003cTAB\u003eversion\u003cTAB\u003esourceUrl\u003cTAB\u003emd5. Pinning the URL\nrather than resolving a manifest at runtime keeps the installer free of\na JSON parser and makes upgrades an explicit commit. Empty by default -\na consuming GitOps repo supplies its own captured inventory.",
+      "properties": {
+        "plugin-configs": {
+          "properties": {
+            "data": {
+              "properties": {
+                "plugins.tsv": {
+                  "default": "",
+                  "title": "plugins.tsv",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "plugins.tsv"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "plugin-configs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "plugin-configs"
+      ],
+      "title": "configMaps",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "description": "Environment variables for the primary container, in the usual\n`{name, value}` / `{name, valueFrom}` Kubernetes shape.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Non-primary images: the initContainer utility image and the curl image\nthe backup CronJobs use. They live here rather than inline so an image\nupdater can see them - charts/common derives one updater entry per\nextraImages key, and digest-pins it on update, exactly as it does for the\nprimary image.\n\nWARNING: seed-webindex is deliberately NOT here. It must run the SERVER's\nimage, because it patches that build's own index.html, which names\nwebpack chunks by content hash. See its comment below.",
+      "properties": {
+        "alpine": {
+          "description": "Used by install-plugins, seed-plugin-configs and seed-branding. One\nalias for all three: it is the same image doing the same job, and\nthree entries would be three things to bump instead of one.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/alpine",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "alpine",
+          "type": "object"
+        },
+        "backup": {
+          "description": "Both backup CronJobs.",
+          "properties": {
+            "repository": {
+              "default": "quay.io/curl/curl",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "backup",
+          "type": "object"
+        }
+      },
+      "required": [
+        "alpine",
+        "backup"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/jellyfin/jellyfin",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "description": "KEEP THE DIGEST once a consumer pins one. `latest` alone is not a\nversion - an image updater that only tracks the tag can pull a newer\nbuild than the one the config database was migrated by, which answers\nevery authenticated API call with a SQLite schema error while public\nendpoints keep working and the server looks healthy.",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "imageUpdater": {
+      "description": "Left at the chart default; a consuming GitOps repo's own ApplicationSet\ntypically supplies the write-back configuration for a local chart - see\ncharts/common's own values.yaml for the shape.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "imageUpdater",
+      "type": "object"
+    },
+    "ingress": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "initContainers": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "initContainers"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "description": "Jellyfin backup automation, disabled by default.\n\nWhy CronJobs rather than a Jellyfin setting: Jellyfin 12's backup API\n(POST /Backup/Create) is on-demand only. It has no scheduler and no\nretention policy, so both have to live here. A consuming GitOps repo\nenables these and supplies real NFS/storage mounts, a real API key\nSecret, and schedules that do not collide with the rest of its backup\nwindow.",
+      "properties": {
+        "backup-db": {
+          "properties": {
+            "backoffLimit": {
+              "default": 2,
+              "title": "backoffLimit",
+              "type": "integer"
+            },
+            "command": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "command",
+              "type": "array"
+            },
+            "concurrencyPolicy": {
+              "default": "Forbid",
+              "title": "concurrencyPolicy",
+              "type": "string"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "env": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "env"
+            },
+            "failedJobsHistoryLimit": {
+              "default": 3,
+              "title": "failedJobsHistoryLimit",
+              "type": "integer"
+            },
+            "image": {
+              "default": "{{ include \"common.imageRef\" (dict \"ctx\" . \"key\" \"backup\") }}",
+              "title": "image",
+              "type": "string"
+            },
+            "imagePullPolicy": {
+              "default": "IfNotPresent",
+              "title": "imagePullPolicy",
+              "type": "string"
+            },
+            "kind": {
+              "default": "CronJob",
+              "title": "kind",
+              "type": "string"
+            },
+            "resources": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "memory": {
+                      "default": "128Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memory"
+                  ],
+                  "title": "limits",
+                  "type": "object"
+                },
+                "requests": {
+                  "properties": {
+                    "cpu": {
+                      "default": "10m",
+                      "title": "cpu",
+                      "type": "string"
+                    },
+                    "memory": {
+                      "default": "32Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cpu",
+                    "memory"
+                  ],
+                  "title": "requests",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "title": "resources",
+              "type": "object"
+            },
+            "restartPolicy": {
+              "default": "OnFailure",
+              "title": "restartPolicy",
+              "type": "string"
+            },
+            "schedule": {
+              "default": "30 3 * * *",
+              "title": "schedule",
+              "type": "string"
+            },
+            "script": {
+              "default": "set -eu\n\nSTAGE=/staging/data/backups   # where Jellyfin writes today\nDEST=/backup                  # where archives must end up\n\nlog() { echo \"[$(date -Is)] $*\"; }\n\n[ -d \"$DEST\" ] || { log \"FATAL: $DEST is not mounted\" \u003e\u00262; exit 1; }\n\n# --- 0. adopt anything left by an earlier failed run -------\n# An UNTAGGED archive present before we create ours is by\n# definition from a previous attempt. Move it onto the backup\n# share so it stops filling the staging share.\n#\n# Deliberately NOT deleted. One of these may be the only\n# full/metadata backup that exists anywhere, and a \"keep the\n# N newest\" rule would silently destroy it. Orphans are\n# reported instead, so a human decides.\norphans=0\nfor dir in \"$STAGE\" \"$DEST\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/jellyfin-backup-*.zip; do\n    [ -e \"$f\" ] || continue\n    b=${f##*/}\n    if [ \"$dir\" = \"$DEST\" ]; then\n      mv -f -- \"$f\" \"$DEST/orphan-$b\"\n    else\n      cp -f -- \"$f\" \"$DEST/.tmp-orphan-$b\"\n      mv -f -- \"$DEST/.tmp-orphan-$b\" \"$DEST/orphan-$b\"\n      rm -f -- \"$f\"\n    fi\n    log \"adopted orphan: $b\"\n    orphans=$((orphans + 1))\n  done\ndone\n[ \"$orphans\" -eq 0 ] || \\\n  log \"WARNING: adopted $orphans orphaned archive(s) from earlier failed runs - review and delete by hand\"\n\n# --- 1. ask Jellyfin for a backup --------------------------\nlog \"starting $TIER backup\"\ncode=$(curl -sS -o /tmp/out.json -w '%{http_code}' \\\n  -X POST \\\n  -H \"Authorization: MediaBrowser Token=${JELLYFIN_API_KEY}\" \\\n  -H \"Content-Type: application/json\" \\\n  --max-time \"$CURL_MAX_TIME\" \\\n  -d \"$BACKUP_OPTIONS\" \\\n  \"http://jellyfin:8096/Backup/Create\")\n\nlog \"HTTP ${code}\"\ncat /tmp/out.json 2\u003e/dev/null || true\necho\n\n# 2xx only. Without this an auth failure would look like success.\ncase \"$code\" in\n  2*) log \"backup created\" ;;\n  *)  log \"FAILED (HTTP ${code})\" \u003e\u00262; exit 1 ;;\nesac\n\n# Response is one object carrying\n#   \"Path\":\".../data/backups/jellyfin-backup-\u003cts\u003e.zip\"\nsrc=$(sed -n 's/.*\"Path\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/out.json | sed 's#.*/##')\n[ -n \"$src\" ] || { log \"FATAL: no Path in API response\" \u003e\u00262; exit 1; }\n\n# --- 2. wait for the archive to become visible -------------\n# It may be written through a DIFFERENT storage client than\n# this pod's, so it does not necessarily appear the instant\n# the API returns. Both locations are polled: which one the\n# server actually used can depend on mount shadowing, and\n# checking both makes this job correct regardless.\nfound=\"\"\ni=0\nwhile [ \"$i\" -lt 60 ]; do\n  if [ -f \"$STAGE/$src\" ]; then found=\"$STAGE/$src\"; break; fi\n  if [ -f \"$DEST/$src\" ];  then found=\"$DEST/$src\";  break; fi\n  i=$((i + 1))\n  sleep 5\ndone\n[ -n \"$found\" ] || {\n  log \"FATAL: $src appeared in neither $STAGE nor $DEST after 300s\" \u003e\u00262\n  exit 1\n}\nlog \"located $found\"\n\n# --- 3. put it on the backup share, tagged by tier ---------\n# Jellyfin names every archive jellyfin-backup-\u003cts\u003e.zip\n# regardless of contents, so db and full runs are otherwise\n# indistinguishable on disk and cannot be pruned\n# independently. Copy to a temp name first so an interrupted\n# transfer can never be mistaken for a complete archive.\nif [ \"$found\" = \"$DEST/$src\" ]; then\n  mv -f -- \"$found\" \"$DEST/${TIER}-${src}\"\nelse\n  cp -f -- \"$found\" \"$DEST/.tmp-${TIER}-${src}\"\n  mv -f -- \"$DEST/.tmp-${TIER}-${src}\" \"$DEST/${TIER}-${src}\"\n  rm -f -- \"$found\"\nfi\nlog \"stored ${TIER}-${src} ($(du -h \"$DEST/${TIER}-${src}\" | cut -f1))\"\n\n# --- 4. retention ------------------------------------------\ncd \"$DEST\"\nls -1t \"${TIER}\"-jellyfin-backup-*.zip 2\u003e/dev/null | tail -n +$((KEEP + 1)) | while read -r f; do\n  log \"pruning ${f}\"\n  rm -f -- \"$f\"\ndone\n# A .tmp-* left behind is a transfer that died mid-copy.\nrm -f -- .tmp-*.zip 2\u003e/dev/null || true\n\ndf -h \"$DEST\" | tail -1\nlog \"done\"\n",
+              "title": "script",
+              "type": "string"
+            },
+            "startingDeadlineSeconds": {
+              "default": 3600,
+              "title": "startingDeadlineSeconds",
+              "type": "integer"
+            },
+            "successfulJobsHistoryLimit": {
+              "default": 3,
+              "title": "successfulJobsHistoryLimit",
+              "type": "integer"
+            },
+            "volumeMounts": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumeMounts"
+            },
+            "volumes": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumes"
+            }
+          },
+          "required": [
+            "enabled",
+            "kind",
+            "schedule",
+            "concurrencyPolicy",
+            "successfulJobsHistoryLimit",
+            "failedJobsHistoryLimit",
+            "startingDeadlineSeconds",
+            "backoffLimit",
+            "restartPolicy",
+            "image",
+            "imagePullPolicy",
+            "command",
+            "script",
+            "resources"
+          ],
+          "title": "backup-db",
+          "type": "object"
+        },
+        "backup-full": {
+          "properties": {
+            "backoffLimit": {
+              "default": 1,
+              "title": "backoffLimit",
+              "type": "integer"
+            },
+            "command": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "command",
+              "type": "array"
+            },
+            "concurrencyPolicy": {
+              "default": "Forbid",
+              "title": "concurrencyPolicy",
+              "type": "string"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "env": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "env"
+            },
+            "failedJobsHistoryLimit": {
+              "default": 2,
+              "title": "failedJobsHistoryLimit",
+              "type": "integer"
+            },
+            "image": {
+              "default": "{{ include \"common.imageRef\" (dict \"ctx\" . \"key\" \"backup\") }}",
+              "title": "image",
+              "type": "string"
+            },
+            "imagePullPolicy": {
+              "default": "IfNotPresent",
+              "title": "imagePullPolicy",
+              "type": "string"
+            },
+            "kind": {
+              "default": "CronJob",
+              "title": "kind",
+              "type": "string"
+            },
+            "resources": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "memory": {
+                      "default": "256Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memory"
+                  ],
+                  "title": "limits",
+                  "type": "object"
+                },
+                "requests": {
+                  "properties": {
+                    "cpu": {
+                      "default": "10m",
+                      "title": "cpu",
+                      "type": "string"
+                    },
+                    "memory": {
+                      "default": "64Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cpu",
+                    "memory"
+                  ],
+                  "title": "requests",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "title": "resources",
+              "type": "object"
+            },
+            "restartPolicy": {
+              "default": "OnFailure",
+              "title": "restartPolicy",
+              "type": "string"
+            },
+            "schedule": {
+              "default": "30 4 * * 0",
+              "title": "schedule",
+              "type": "string"
+            },
+            "script": {
+              "default": "set -eu\n\nSTAGE=/staging/data/backups\nDEST=/backup\n\nlog() { echo \"[$(date -Is)] $*\"; }\n\n[ -d \"$DEST\" ] || { log \"FATAL: $DEST is not mounted\" \u003e\u00262; exit 1; }\n\n# Identical logic to the db job above, different tier. Orphans are\n# adopted onto the backup share, never deleted.\norphans=0\nfor dir in \"$STAGE\" \"$DEST\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/jellyfin-backup-*.zip; do\n    [ -e \"$f\" ] || continue\n    b=${f##*/}\n    if [ \"$dir\" = \"$DEST\" ]; then\n      mv -f -- \"$f\" \"$DEST/orphan-$b\"\n    else\n      cp -f -- \"$f\" \"$DEST/.tmp-orphan-$b\"\n      mv -f -- \"$DEST/.tmp-orphan-$b\" \"$DEST/orphan-$b\"\n      rm -f -- \"$f\"\n    fi\n    log \"adopted orphan: $b\"\n    orphans=$((orphans + 1))\n  done\ndone\n[ \"$orphans\" -eq 0 ] || \\\n  log \"WARNING: adopted $orphans orphaned archive(s) from earlier failed runs - review and delete by hand\"\n\nlog \"starting $TIER backup (data + metadata)\"\ncode=$(curl -sS -o /tmp/out.json -w '%{http_code}' \\\n  -X POST \\\n  -H \"Authorization: MediaBrowser Token=${JELLYFIN_API_KEY}\" \\\n  -H \"Content-Type: application/json\" \\\n  --max-time \"$CURL_MAX_TIME\" \\\n  -d \"$BACKUP_OPTIONS\" \\\n  \"http://jellyfin:8096/Backup/Create\")\n\nlog \"HTTP ${code}\"\ncat /tmp/out.json 2\u003e/dev/null || true\necho\n\ncase \"$code\" in\n  2*) log \"backup created\" ;;\n  *)  log \"FAILED (HTTP ${code})\" \u003e\u00262; exit 1 ;;\nesac\n\nsrc=$(sed -n 's/.*\"Path\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/out.json | sed 's#.*/##')\n[ -n \"$src\" ] || { log \"FATAL: no Path in API response\" \u003e\u00262; exit 1; }\n\nfound=\"\"\ni=0\nwhile [ \"$i\" -lt 60 ]; do\n  if [ -f \"$STAGE/$src\" ]; then found=\"$STAGE/$src\"; break; fi\n  if [ -f \"$DEST/$src\" ];  then found=\"$DEST/$src\";  break; fi\n  i=$((i + 1))\n  sleep 5\ndone\n[ -n \"$found\" ] || {\n  log \"FATAL: $src appeared in neither $STAGE nor $DEST after 300s\" \u003e\u00262\n  exit 1\n}\nlog \"located $found\"\n\nif [ \"$found\" = \"$DEST/$src\" ]; then\n  mv -f -- \"$found\" \"$DEST/${TIER}-${src}\"\nelse\n  cp -f -- \"$found\" \"$DEST/.tmp-${TIER}-${src}\"\n  mv -f -- \"$DEST/.tmp-${TIER}-${src}\" \"$DEST/${TIER}-${src}\"\n  rm -f -- \"$found\"\nfi\nlog \"stored ${TIER}-${src} ($(du -h \"$DEST/${TIER}-${src}\" | cut -f1))\"\n\ncd \"$DEST\"\nls -1t \"${TIER}\"-jellyfin-backup-*.zip 2\u003e/dev/null | tail -n +$((KEEP + 1)) | while read -r f; do\n  log \"pruning ${f}\"\n  rm -f -- \"$f\"\ndone\nrm -f -- .tmp-*.zip 2\u003e/dev/null || true\n\ndf -h \"$DEST\" | tail -1\nlog \"done\"\n",
+              "title": "script",
+              "type": "string"
+            },
+            "startingDeadlineSeconds": {
+              "default": 3600,
+              "title": "startingDeadlineSeconds",
+              "type": "integer"
+            },
+            "successfulJobsHistoryLimit": {
+              "default": 2,
+              "title": "successfulJobsHistoryLimit",
+              "type": "integer"
+            },
+            "volumeMounts": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumeMounts"
+            },
+            "volumes": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumes"
+            }
+          },
+          "required": [
+            "enabled",
+            "kind",
+            "schedule",
+            "concurrencyPolicy",
+            "successfulJobsHistoryLimit",
+            "failedJobsHistoryLimit",
+            "startingDeadlineSeconds",
+            "backoffLimit",
+            "restartPolicy",
+            "image",
+            "imagePullPolicy",
+            "command",
+            "script",
+            "resources"
+          ],
+          "title": "backup-full",
+          "type": "object"
+        }
+      },
+      "required": [
+        "backup-db",
+        "backup-full"
+      ],
+      "title": "jobs",
+      "type": "object"
+    },
+    "livenessProbe": {
+      "description": "The Kubernetes defaults (timeoutSeconds 1, periodSeconds 10,\nfailureThreshold 3) are far too aggressive for a server whose storage may\nstall under load (an NFS hiccup, a slow backup) without ever actually\ncrashing - see docs/JELLYFIN.md in a consuming GitOps repo for a worked\nexample of sizing this against measured backup durations.\n\nWARNING: The asymmetry between liveness and readiness here is deliberate and\nworth keeping on any override: a restart cannot fix a storage stall or a\nbackup in progress, and actively harms by aborting whatever caused the\nslow response. Withdrawing endpoints (readiness) is cheap and reversible;\nSIGKILL (liveness) is neither.",
+      "properties": {
+        "failureThreshold": {
+          "default": 60,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "successThreshold": {
+          "default": 1,
+          "title": "successThreshold",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "timeoutSeconds",
+        "periodSeconds",
+        "failureThreshold",
+        "successThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "moonfinIcons": {
+      "description": "Icons for the Moonfin web app, written onto the PVC by seed-branding -\nsee templates/moonfin-icons-configmap.yaml. Empty by default.",
+      "properties": {
+        "data": {
+          "required": [],
+          "title": "data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "moonfinIcons",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "pluginConfigs": {
+      "properties": {
+        "managed": {
+          "description": "Plugin config files that git OWNS: seed-plugin-configs rewrites these\non every pod start instead of only creating them when absent.\n\nWARNING: A UI change to a managed file is reverted on the next restart.\nBefore adding a name here, capture the live file into the ConfigMap -\notherwise whatever is on the volume and not in git is destroyed.\n\nWARNING: Changing the ConfigMap does NOT roll this pod, and that is\ndeliberate: the seeders are seed-if-missing, so for every file except\nthe managed ones a restart would achieve nothing, and a Jellyfin\nrestart is not cheap (strategyType is Recreate, startup can take\nminutes). A managed file still lands on the next restart, not at sync\ntime. If that trade is ever wrong for a given file, checksum ONLY the\nplugin-configs ConfigMap for it, not the whole chart.",
+          "items": {
+            "required": []
+          },
+          "title": "managed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "managed"
+      ],
+      "title": "pluginConfigs",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "description": "Rolls the pod when the branding or web assets change.\n\nWARNING: Not optional, and the failure without it is quiet. branding.xml is\nwritten onto the PVC by the seed-branding initContainer, which only runs\nat pod start, and the web assets are materialised into an emptyDir by\nthe same container. Editing either without this would leave a GitOps\ncontroller reporting Synced while the running pod still serves the\nprevious logo and CSS.",
+      "properties": {
+        "backup.velero.io/backup-volumes": {
+          "default": "",
+          "description": "Velero file-system backup, named EXPLICITLY here because this chart\ndoes not use `persistence:` by default - a config PVC with an\nimmutable spec typically has to be declared outside this chart (see\nthe `volumes.config` comment below), so the derivation in\ncommon.deployment that covers every other chart cannot see it. Empty\nby default; a consuming GitOps repo names its own config volume here.\n\nWARNING: This is the live SQLite database, copied while Jellyfin is running,\nso it can be captured mid-write. A consistent copy is better taken\nfrom the app's own backup archives (see `jobs` below), written by the\nCronJobs. This protects against losing the volume; those protect\nagainst losing the database.",
+          "title": "backup.velero.io/backup-volumes",
+          "type": "string"
+        },
+        "checksum/branding": {
+          "default": "{{ toYaml .Values.branding | sha256sum }}",
+          "title": "checksum/branding",
+          "type": "string"
+        },
+        "checksum/moonfinicons": {
+          "default": "{{ toYaml .Values.moonfinIcons | sha256sum }}",
+          "title": "checksum/moonfinicons",
+          "type": "string"
+        },
+        "checksum/webassets": {
+          "default": "{{ toYaml .Values.webAssets | sha256sum }}",
+          "title": "checksum/webassets",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checksum/branding",
+        "checksum/webassets",
+        "checksum/moonfinicons",
+        "backup.velero.io/backup-volumes"
+      ],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Container-level podSecurityContext override.",
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "successThreshold": {
+          "default": 1,
+          "title": "successThreshold",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "timeoutSeconds",
+        "periodSeconds",
+        "failureThreshold",
+        "successThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "description": "One replica. Stated explicitly rather than left to the chart default,\nbecause this is also the supported \"stop this app\" switch and it is\nworth knowing it works: `replicaCount: 0` really does render `replicas:\n0` here (see AGENTS.md / docs/COMMON-CHART.md for why that is not true\nby default in Helm).",
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "description": "Deliberately NO memory limit. Transcoding spikes are large and\nunpredictable, and a wrong ceiling turns a heavy transcode into an\nOOMKill mid-playback. No cpu limit either - CFS throttling starves the\nhealth endpoint and shows up as mysterious probe failures rather than as\nslowness.",
+      "properties": {
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "1050m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "4096Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": true,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "http",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "port": {
+                        "default": 8096,
+                        "title": "port",
+                        "type": "integer"
+                      },
+                      "protocol": {
+                        "default": "TCP",
+                        "title": "protocol",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "port",
+                      "protocol"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "ports",
+              "type": "array"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "initialDelaySeconds": {
+          "default": 0,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "tcpSocket": {
+          "properties": {
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "port"
+          ],
+          "title": "tcpSocket",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tcpSocket",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "Recreate, not RollingUpdate. A config volume is typically ReadWriteOnce,\nso a second pod cannot attach it while the first still holds it -\nRollingUpdate waits for the new pod to be Ready and the new pod waits for\na volume that will not detach.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "description": "Additional volumes to mount in the Jellyfin pod.\n\nWARNING: config / media / cache are declared HERE because upstream's own chart\ninjects them automatically and this one does not. Omitting a config\nvolume override is the single most dangerous mistake a consumer can\nmake: Jellyfin would start with an empty writable-layer /config, create\na brand new database, and present itself as an unconfigured server -\nlosing every library, user and watch state until someone noticed the\nvolume was no longer mounted.\n\nDisabled/emptyDir by default - a consuming GitOps repo supplies its own\npersistent config volume (typically declared OUTSIDE this chart if the\nPVC is already bound and its spec is immutable - see\ndocs/COMMON-CHART.md) and its own media library mounts.\n\nLiteral ConfigMap names below (jellyfin-web-assets, jellyfin-branding,\njellyfin-moonfin-icons, jellyfin-plugin-configs), NOT templated:\n`volumes` is rendered by common.deployment without being tpl'd (unlike\ninitContainers, which explicitly is). These rely on the convention of\nnaming the Helm release after the chart - a consuming GitOps repo whose\nrelease name differs from \"jellyfin\" must override every one of them to\nmatch.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumes"
+    },
+    "webAssets": {
+      "description": "Branding assets served at /web/sin/ (or wherever `branding.customCss`\npoints its\n`cat logo.png | base64 -w0`. Empty by default.",
+      "properties": {
+        "data": {
+          "required": [],
+          "title": "data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "webAssets",
+      "type": "object"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "replicaCount",
+    "strategyType",
+    "podAnnotations",
+    "services",
+    "ingress",
+    "startupProbe",
+    "livenessProbe",
+    "readinessProbe",
+    "branding",
+    "webAssets",
+    "moonfinIcons",
+    "nodeSelector",
+    "tolerations",
+    "affinity",
+    "configMaps",
+    "pluginConfigs",
+    "jobs",
+    "imageUpdater",
+    "serviceAccount",
+    "resources",
+    "autoscaling"
+  ],
+  "type": "object"
+}
