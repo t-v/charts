@@ -60,15 +60,93 @@ jobs:
       charts: ${{ steps.find.outputs.charts }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Need the diff base too, not just HEAD - see below.
+          fetch-depth: 0
+
       - id: find
+        # Only the charts actually affected by this push/PR, not every chart
+        # in the monorepo. Every run here previously matrixed over ALL
+        # charts regardless of what changed, which meant an unrelated
+        # chart's `helm dependency update` (pulling `common` from the
+        # registry) could fail the whole run on nothing more than a
+        # transient registry blip, and meant every push paid the cost of
+        # linting/testing charts nobody touched.
+        #
+        # `common` is the one deliberate exception: it is a library
+        # dependency, so a change there can alter every consumer's resolved
+        # values.schema.json/README even though the consumer's own files
+        # never changed - so a `charts/common/**` diff adds every chart
+        # that depends on it, not just `common` itself.
         run: |
-          charts=$(find charts -mindepth 1 -maxdepth 1 -type d -exec test -e '{}/Chart.yaml' \; -print \
-            | xargs -n1 basename | sort | jq -R -s -c 'split("\n")[:-1]')
-          echo "charts=$charts" >> "$GITHUB_OUTPUT"
-          echo "Found charts: $charts"
+          case "${{ github.event_name }}" in
+            pull_request)
+              base="${{ github.event.pull_request.base.sha }}"
+              head="${{ github.event.pull_request.head.sha }}"
+              ;;
+            push)
+              base="${{ github.event.before }}"
+              head="${{ github.sha }}"
+              # A force-push or a push that created the branch reports
+              # `before` as all-zeros - nothing to diff against, so fall
+              # back to the single commit being pushed.
+              if [[ "$base" =~ ^0+$ ]]; then
+                base="${head}~1"
+              fi
+              ;;
+            *)
+              # workflow_dispatch has no inherent diff to compute - validate
+              # every chart, same as the old unconditional behaviour.
+              base=""
+              ;;
+          esac
+
+          all_charts=$(find charts -mindepth 1 -maxdepth 1 -type d -exec test -e '{}/Chart.yaml' \; -print \
+            | xargs -n1 basename | sort)
+
+          # A change to shared tooling (the scripts every chart's CI step
+          # runs, the workflow file itself, or the common-test wrapper) can
+          # alter how EVERY chart validates, not just one - fall back to
+          # the full matrix rather than trying to reason about which charts
+          # a script/workflow change could possibly affect.
+          shared_changed=""
+          if [[ -n "$base" ]]; then
+            shared_changed=$(git diff --name-only "$base" "$head" -- scripts/ .ci/ .github/workflows/ || true)
+          fi
+
+          if [[ -z "$base" || -n "$shared_changed" ]]; then
+            charts="$all_charts"
+          else
+            changed_paths=$(git diff --name-only "$base" "$head" -- charts/ || true)
+
+            changed_charts=$(printf '%s\n' "$changed_paths" \
+              | sed -n 's#^charts/\([^/]*\)/.*#\1#p' | sort -u)
+
+            # charts/common changed -> every chart depending on it is
+            # affected too, library-schema-wise, even with no file of its
+            # own touched.
+            if printf '%s\n' "$changed_charts" | grep -qx 'common'; then
+              dependents=$(grep -l '^\s*- name: common\s*$' charts/*/Chart.yaml 2>/dev/null \
+                | sed -n 's#^charts/\([^/]*\)/Chart\.yaml#\1#p')
+              changed_charts=$(printf '%s\n%s\n' "$changed_charts" "$dependents" | sort -u)
+            fi
+
+            # Only keep entries that are real, currently-existing charts -
+            # a chart removed in this same diff should not be matrixed.
+            charts=$(comm -12 <(printf '%s\n' "$all_charts") <(printf '%s\n' "$changed_charts"))
+          fi
+
+          charts_json=$(printf '%s\n' "$charts" | sed '/^$/d' | jq -R -s -c 'split("\n")[:-1]')
+          echo "charts=$charts_json" >> "$GITHUB_OUTPUT"
+          echo "Affected charts: $charts_json"
 
   lint-and-schema:
     needs: discover
+    # An empty matrix (nothing under charts/ was actually affected) is
+    # already a no-op on its own, but being explicit here matches the style
+    # release.yml uses for the same "nothing to do" case and avoids relying
+    # on GitHub Actions' implicit empty-array behaviour.
+    if: needs.discover.outputs.charts != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
