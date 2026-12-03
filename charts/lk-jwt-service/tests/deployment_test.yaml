@@ -1,0 +1,32 @@
+suite: lk-jwt-service deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/element-hq/lk-jwt-service:latest@sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde
+
+  - it: exposes the http port from services.main
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8080
+
+  - it: probes /healthz, not the LiveKit or homeserver endpoints
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: stays at one replica by default (delayed-leave jobs are held in-memory)
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1

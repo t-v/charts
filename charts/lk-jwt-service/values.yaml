@@ -1,0 +1,144 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for lk-jwt-service.
+# This is a YAML-formatted file.
+#
+# Turns "this Matrix user is in this Matrix room" into "here is a JWT for
+# that LiveKit room". It is the only thing that decides who may join a
+# call, and the other half of a LiveKit deployment - neither works alone,
+# and both must share the same API key/secret pair.
+#
+# ---------------------------------------------------------------------------
+# APPLICATION SERVICE MODE, NOT THE DEPRECATED STANDALONE MODE.
+# ---------------------------------------------------------------------------
+#
+# This service can run two ways:
+#
+#   standalone (deprecated) - the client posts an OpenID token here
+#     directly, and this service validates it by calling
+#     /_matrix/federation/v1/openid/userinfo on the homeserver. That
+#     endpoint requires a federation listener resource.
+#
+#   application service (this chart's default wiring) - the homeserver
+#     authenticates the user itself and PROXIES /rtc/livekit/* to this
+#     service, passing the already-verified MXID in the
+#     X-Matrix-User-Identifier header. No OpenID token, no federation
+#     resource.
+#
+# Depends on MSC4502 (the is_joined scope) and MSC4512 (request
+# proxying).
+
+# -- The lk-jwt-service image. See https://github.com/element-hq/lk-jwt-service/pkgs/container/lk-jwt-service.
+image:
+  repository: ghcr.io/element-hq/lk-jwt-service
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- A consuming GitOps repo must supply its own LIVEKIT_URL (the public
+# URL handed to clients, NOT an in-cluster address - the browser opens a
+# WebSocket directly to it), LIVEKIT_KEY/LIVEKIT_SECRET (matching the
+# LiveKit deployment's own LIVEKIT_KEYS, from its own Secret),
+# LIVEKIT_FULL_ACCESS_HOMESERVERS (its own homeserver name, explicitly -
+# NOT `*`, which would let any reachable server create rooms on this
+# SFU), LIVEKIT_HS_SERVER_NAME (the Matrix server_name) and either
+# LIVEKIT_AS_REGISTRATION_FILE (pointing at a mounted application-service
+# registration file - see `volumes` below) or the
+# LIVEKIT_AS_TOKEN/LIVEKIT_HS_TOKEN pair directly.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: LIVEKIT_LOG_LEVEL
+    value: "info"
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8080
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: this hostname is what the homeserver advertises as
+# `livekit_service_url`, and Element Call appends its own path to it
+# (`/sfu/get`). It must therefore keep serving at the ROOT of whatever
+# host it is given - adding a path prefix breaks call setup with a 404
+# that surfaces in the browser as a call that never connects.
+#
+# WARNING: no ExtAuthz SecurityPolicy belongs in front of this route,
+# same reasoning as the LiveKit chart itself: the callers here are the
+# WebRTC stack inside a Matrix client and the LiveKit SFU posting
+# webhooks, neither of which follows a redirect to a login page.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Application service registration file. Empty by default - a
+# consuming GitOps repo mounts its own Secret here (the SAME bytes the
+# homeserver's own app_service_config_files reads, so the as_token/
+# hs_token pair can never drift between the two) and points
+# LIVEKIT_AS_REGISTRATION_FILE at the mounted path through `env` above.
+volumes: []
+volumeMounts: []
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  allowPrivilegeEscalation: false
+podSecurityContext: {}
+
+# -- /healthz is the service's own liveness endpoint and deliberately does
+# not touch LiveKit or the homeserver - a probe that depended on either
+# would restart this pod for someone else's outage.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 30
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Deliberately NO cpu limit - this sits in the critical path of
+# joining a call, and CFS throttling would show up as calls that take
+# seconds to start.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# -- Keep at 1 unless LIVEKIT_REDIS_URL is configured. Delegated
+# delayed-leave jobs (MSC4140) are held in an in-memory store by default;
+# a second replica would keep its own copy and neither would see the
+# other's, so a participant leaving could be missed and the call left
+# with a ghost member.
+replicaCount: 1
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
