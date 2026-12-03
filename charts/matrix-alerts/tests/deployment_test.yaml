@@ -1,0 +1,37 @@
+suite: matrix-alerts deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:1a60b8dbd382e3b4efaa1e973c158582fc1ad626997596925e15c7993544ee8a"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/metio/matrix-alertmanager-receiver:latest@sha256:1a60b8dbd382e3b4efaa1e973c158582fc1ad626997596925e15c7993544ee8a
+
+  - it: probes /metrics rather than /alerts, since /alerts only answers an authenticated POST
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /metrics
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /metrics
+
+  - it: mounts the config ConfigMap read-only
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /config
+            readOnly: true
