@@ -1,0 +1,814 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "bootstrap": {
+      "description": "Pins a known user's API token to a fixed, reproducible value, so that\nan external webhook URL (e.g. a Jellyfin plugin pointed at Floppy's\n/webhook/jellyfin/\u003ctoken\u003e) can be committed to git.\n\nFloppy generates users.User.token itself (a random token_urlsafe(24)) and\nexposes no API for reading or setting it - the webhook view looks up\nUser.objects.get(token=...) directly. Reading the generated value out of\nPostgres by hand and sealing that works too, but leaves a cluster rebuilt\nfrom backup with a different token and a webhook URL that 401s - this\nbootstrap job makes the token itself reproducible instead.\n\n⚠️ Clicking \"Regenerate\" on Floppy's Integrations page breaks any webhook\nbuilt against the old token. Nothing in Floppy reports it - the caller\njust starts getting 401s and tracking silently stops. The next sync of\nthis job puts the pinned value back. Use a separate, unpinned App Token\nfor anything else, which is what they are for - they are scoped and\nrevocable one at a time.\n\nDisabled by default - a consuming GitOps repo supplies real\nFLOPPY_WEBHOOK_TOKEN/FLOPPY_WEBHOOK_USER values (from a Secret) through\nits own values override before enabling this.",
+      "properties": {
+        "command": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "required": []
+          },
+          "title": "command",
+          "type": "array"
+        },
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "env": {
+          "description": "No rbac block: this talks only to Postgres, never to the Kubernetes\nAPI.",
+          "items": {
+            "additionalProperties": true,
+            "required": [],
+            "type": "object"
+          },
+          "required": [],
+          "title": "env"
+        },
+        "image": {
+          "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}",
+          "description": "Floppy's own image: this runs manage.py against Floppy's models, so it\nneeds the app code and its venv, not a generic shell. Templated so it\nfollows the digest Image Updater writes above.",
+          "title": "image",
+          "type": "string"
+        },
+        "script": {
+          "default": "set -eu\ncd /floppy\n\n# PostSync already implies a healthy Deployment, so the database is\n# up. This only covers the window where Postgres is failing over.\ni=1\nwhile [ \"$i\" -le 30 ]; do\n    if echo 'pass' | python manage.py shell \u003e/dev/null 2\u003e\u00261; then\n        break\n    fi\n    echo \"[$i/30] waiting for floppy's database\"\n    i=$((i + 1))\n    sleep 5\ndone\n\n# manage.py shell propagates the exit code - a SystemExit(\"message\")\n# from the script above fails the Job rather than logging and\n# returning 0.\npython manage.py shell -c \"$PIN_SCRIPT\"\n",
+          "title": "script",
+          "type": "string"
+        },
+        "ttlSecondsAfterFinished": {
+          "default": 3600,
+          "title": "ttlSecondsAfterFinished",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "image",
+        "command",
+        "ttlSecondsAfterFinished",
+        "script"
+      ],
+      "title": "bootstrap",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "REQUIRED. Kubernetes injects a legacy service-link variable for every\nService in the namespace, named \u003cSERVICE\u003e_PORT. If the Service here is\nnamed `floppy` (the default release-name-derived Service name), the pod\nreceives:\n\n  FLOPPY_PORT=tcp://10.43.x.x:8000\n\nFloppy reads FLOPPY_PORT as its own listen-port setting and refuses to\nstart:\n\n  server-port: FLOPPY_PORT must be an integer from 1 to 65535.\n\nNothing here uses service links - everything resolves by DNS - so turning\nthem off is free. Any app whose release name collides with its own config\nprefix will hit this same class of bug.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres / wait-for-redis initContainers that\ncommon.deployment injects because postgres and redis are enabled here.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        },
+        "redis": {
+          "description": "The Redis the ot-container-kit operator starts for `redis:` below.",
+          "properties": {
+            "repository": {
+              "default": "quay.io/opstree/redis",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "v7.0.15",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "redis",
+          "type": "object"
+        }
+      },
+      "required": [
+        "redis",
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The Floppy image. See https://github.com/dannyvfilms/Floppy/pkgs/container/floppy.\n\n⚠️ The registry can lag GitHub releases - a GitHub tag does not always have\na corresponding image tag yet. Check the tag actually resolves before\nbumping to a brand-new release.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/dannyvfilms/floppy",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "⚠️ All three probes send an explicit Host header matching the first\nentry of `env`'s URLS value above.\n\nThe kubelet probes by pod IP, and Django validates HTTP_HOST against\nALLOWED_HOSTS (derived from URLS). Without the header every probe gets:\n\n  django.core.exceptions.DisallowedHost: Invalid HTTP_HOST header:\n  '10.42.1.112:8000'. You may need to add '10.42.1.112' to ALLOWED_HOSTS.\n\nreturned as HTTP 400, so the pod never becomes Ready. Sending the real\nhostname is better than widening ALLOWED_HOSTS to the pod CIDR - pod IPs\nare ephemeral, and loosening host validation to make a health check pass\nweakens a real defence against Host-header attacks.",
+      "properties": {
+        "failureThreshold": {
+          "default": 5,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "httpHeaders": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "httpHeaders"
+            },
+            "path": {
+              "default": "/ping/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 60,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Container-level podSecurityContext override.",
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "PostgreSQL. Floppy's docs are explicit that SQLite must NOT live on a\nnetwork filesystem (\"Do not put the SQLite file on a network filesystem\nsuch as NFS, SMB/CIFS, or a NAS share.\") - it runs SQLite in WAL mode,\nwhich needs POSIX locking that NFS does not provide coherently. Postgres\nsidesteps that entirely.\n\nDisabled by default - a consuming GitOps repo should enable this (and\npoint storageClass/backup at real infrastructure) through its own values\noverride. See `postgres` in the `common` library chart's values for the\nfull shape.\n\n⚠️ Enabling `postgres.enabled` is NOT enough by itself. `env` is a plain\narray, which Helm REPLACES rather than merges - so a consuming values\noverride must also replace the whole `env` list and add the five DB_*\nentries wired to CNPG's generated Secret (named `\u003cfullname\u003e-db-app`),\neach as `valueFrom: {secretKeyRef: {name: \u003cfullname\u003e-db-app, key: ...}}`\nfor host/port/dbname/username/password. See `common.postgresEnv` in the\n`common` library chart for the exact shape - it cannot be `include`'d\ndirectly inside this array because values.yaml is parsed as YAML before\nany templating happens.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "envPrefix": {
+          "default": "DB_",
+          "description": "⚠️ NOT envUrlName. Floppy's docs state plainly that \"DATABASE_URL is not\nsupported - set the individual DB_* variables\". Emitting a URL here\nwould be silently ignored and Floppy would fall back to SQLite.",
+          "title": "envPrefix",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "envPrefix"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "httpHeaders": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "httpHeaders"
+            },
+            "path": {
+              "default": "/health/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 20,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "redis": {
+      "description": "Redis is mandatory, not optional caching: it backs sessions, the cache,\nand the Celery broker and result backend. Floppy will not start without\nit.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "envUrlName": {
+          "default": "REDIS_URL",
+          "description": "Floppy takes a single REDIS_URL; a HOST/PORT pair would be ignored and\nit would quietly try localhost.",
+          "title": "envUrlName",
+          "type": "string"
+        },
+        "persistence": {
+          "default": false,
+          "title": "persistence",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "persistence",
+        "envUrlName"
+      ],
+      "title": "redis",
+      "type": "object"
+    },
+    "resources": {
+      "description": "Floppy reads its cgroup memory limit and sizes itself into standard /\nconstrained / minimal tiers, so the limit here is a real tuning input\nrather than only a backstop. 2Gi keeps it in the standard tier.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "2Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "50m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "768Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": true,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "socialProviders": {
+      "default": "allauth.socialaccount.providers.openid_connect",
+      "description": "SSO against an OIDC provider (Authelia, Authentik, etc.).\n\nFloppy uses django-allauth. The provider block is a JSON document\ncontaining the client secret, so the whole thing should be supplied from\na sealed/mounted Secret via SOCIALACCOUNT_PROVIDERS_FILE rather than an\nenv var - the documented pattern for exactly this case.\n\nCallback URL is /accounts/oidc/\u003cprovider_id\u003e/login/callback/, where\nprovider_id is the `provider_id` inside that JSON. It must match the\nredirect_uris entry on the OIDC client verbatim.\n\nFloppy DOES implement PKCE (OAUTH_PKCE_ENABLED), so an OIDC client can\nsafely be registered with require_pkce: true.\n\n⚠️ REGISTRATION is a single switch over BOTH signup paths, local and SSO -\nallauth's social signup delegates to the same account adapter\n(socialaccount/adapter.py -\u003e get_account_adapter().is_open_for_signup()).\nSo REGISTRATION=False is not \"SSO only\": it blocks SSO signup as well. A\nfirst SSO login would complete the entire OIDC exchange and then die on\nFloppy's \"Sign Up Closed\" page, which reads like an SSO fault and is not\none - creating an account by hand does not help either, since allauth\nstill runs the signup flow for a user with no linked SocialAccount.\n\n⚠️ SOCIALACCOUNT_ONLY is NOT what closes local signup. It was tried as\nthe whole fix and it still published an open registration form: allauth\nonly skips signup/ in its OWN urls.py, which Floppy overrides with its\nown CustomSignupView (always registered, unconditionally) - and the\nSOCIALACCOUNT_ONLY non-GET guard is on the login view, not the signup\nview. For signup it only hides the form fields, which looks identical to\n\"closed\" in a browser and is not a control. What it DOES do: the login\nguard is real, so local PASSWORD login returns 403 on POST - making SSO\nthe only way to authenticate.\n\nIf the goal is \"SSO-only, no open public registration\", the actual fix\nis to leave REGISTRATION=True (so SSO signup keeps working) and close the\nlocal signup form at the REVERSE PROXY/GATEWAY layer instead - Floppy\nregisters the signup URL unconditionally, so no app-level setting can\nclose it while leaving SSO able to create accounts.",
+      "title": "socialProviders",
+      "type": "string"
+    },
+    "startupProbe": {
+      "description": "120 x 5s = 600s.\n\nFloppy is a Django app with a very large migration set - the `users` app\nalone has 80+ migrations, and several are data migrations that walk\nexisting rows. On an empty database the first start runs all of them\nbefore gunicorn binds a port. A too-short startup window kills the\ncontainer MID-MIGRATION and the next start begins again from a partially\nmigrated schema.\n\nThat failure is deceptive: the log just stops partway through\n\"Applying ...OK\" lines with no error, because nothing actually failed.\nThe only tell is the restart count incrementing at exactly the probe\nbudget.\n\nOnly the first boot needs this; later starts reuse the schema and come\nup in seconds, and a startupProbe stops running once it passes, so it\ncosts nothing at steady state.",
+      "properties": {
+        "failureThreshold": {
+          "default": 120,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "httpHeaders": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "httpHeaders"
+            },
+            "path": {
+              "default": "/ping/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 5,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "items": {
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "Scheduled CSV exports and raw database snapshots, and Floppy's own\nOIDC/SSO secrets. Empty by default - a consuming GitOps repo mounts its\nown backup share and SSO secret through its own values override.",
+      "items": {
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "strategyType",
+    "enableServiceLinks",
+    "postgres",
+    "redis",
+    "services",
+    "ingress",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "volumes",
+    "volumeMounts",
+    "serviceAccount",
+    "resources",
+    "autoscaling",
+    "socialProviders",
+    "bootstrap"
+  ],
+  "type": "object"
+}

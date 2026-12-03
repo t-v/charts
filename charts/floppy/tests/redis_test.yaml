@@ -1,0 +1,11 @@
+suite: floppy redis
+templates:
+  - templates/redis.yaml
+tests:
+  - it: renders a Redis, since Floppy will not start without one
+    asserts:
+      - isKind:
+          of: Redis
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-floppy-redis

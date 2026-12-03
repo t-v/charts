@@ -1,0 +1,48 @@
+suite: floppy deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "26.9.10"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dannyvfilms/floppy:26.9.10
+
+  - it: disables legacy service-link env vars, since FLOPPY_PORT collides with the app's own config
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: sends an explicit Host header on all three probes, matching the URLS env entry
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.httpHeaders
+          content:
+            name: Host
+            value: floppy.example.com
+      - contains:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.httpHeaders
+          content:
+            name: Host
+            value: floppy.example.com
+      - contains:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.httpHeaders
+          content:
+            name: Host
+            value: floppy.example.com
+
+  - it: does not force runAsUser, since the image's own entrypoint drops privileges via PUID/PGID
+    asserts:
+      - isNullOrEmpty:
+          path: spec.template.spec.containers[0].securityContext

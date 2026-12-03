@@ -1,0 +1,427 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for floppy.
+# This is a YAML-formatted file.
+#
+# Floppy is the tracker/scrobbler layer: movies, TV, anime, manga, books,
+# comics, games, music and podcasts in one history feed with recap
+# statistics. It stores no media of its own - it is a diary and statistics
+# layer over whatever media servers/apps it is integrated with (Jellyfin,
+# Kavita via AniList, Audiobookshelf, the *arr stack, and more).
+#
+# Upstream: https://github.com/dannyvfilms/Floppy
+
+# -- The Floppy image. See https://github.com/dannyvfilms/Floppy/pkgs/container/floppy.
+#
+# ⚠️ The registry can lag GitHub releases - a GitHub tag does not always have
+# a corresponding image tag yet. Check the tag actually resolves before
+# bumping to a brand-new release.
+image:
+  repository: ghcr.io/dannyvfilms/floppy
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # The Redis the ot-container-kit operator starts for `redis:` below.
+  redis:
+    repository: quay.io/opstree/redis
+    tag: "v7.0.15"
+  # busybox for the wait-for-postgres / wait-for-redis initContainers that
+  # common.deployment injects because postgres and redis are enabled here.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+strategyType: Recreate
+
+# REQUIRED. Kubernetes injects a legacy service-link variable for every
+# Service in the namespace, named <SERVICE>_PORT. If the Service here is
+# named `floppy` (the default release-name-derived Service name), the pod
+# receives:
+#
+#   FLOPPY_PORT=tcp://10.43.x.x:8000
+#
+# Floppy reads FLOPPY_PORT as its own listen-port setting and refuses to
+# start:
+#
+#   server-port: FLOPPY_PORT must be an integer from 1 to 65535.
+#
+# Nothing here uses service links - everything resolves by DNS - so turning
+# them off is free. Any app whose release name collides with its own config
+# prefix will hit this same class of bug.
+enableServiceLinks: false
+
+# NO runAsUser here, deliberately.
+#
+# Floppy uses the PUID/PGID pattern: its entrypoint starts as root, prepares
+# runtime directories, then drops privileges to PUID:PGID for supervisord,
+# gunicorn and the Celery workers. Forcing runAsUser skips the root phase
+# and the container dies immediately with something like:
+#
+#   mkdir: can't create directory '/run/floppy': Permission denied
+
+# -- PostgreSQL. Floppy's docs are explicit that SQLite must NOT live on a
+# network filesystem ("Do not put the SQLite file on a network filesystem
+# such as NFS, SMB/CIFS, or a NAS share.") - it runs SQLite in WAL mode,
+# which needs POSIX locking that NFS does not provide coherently. Postgres
+# sidesteps that entirely.
+#
+# Disabled by default - a consuming GitOps repo should enable this (and
+# point storageClass/backup at real infrastructure) through its own values
+# override. See `postgres` in the `common` library chart's values for the
+# full shape.
+#
+# ⚠️ Enabling `postgres.enabled` is NOT enough by itself. `env` is a plain
+# array, which Helm REPLACES rather than merges - so a consuming values
+# override must also replace the whole `env` list and add the five DB_*
+# entries wired to CNPG's generated Secret (named `<fullname>-db-app`),
+# each as `valueFrom: {secretKeyRef: {name: <fullname>-db-app, key: ...}}`
+# for host/port/dbname/username/password. See `common.postgresEnv` in the
+# `common` library chart for the exact shape - it cannot be `include`'d
+# directly inside this array because values.yaml is parsed as YAML before
+# any templating happens.
+postgres:
+  enabled: false
+  # ⚠️ NOT envUrlName. Floppy's docs state plainly that "DATABASE_URL is not
+  # supported - set the individual DB_* variables". Emitting a URL here
+  # would be silently ignored and Floppy would fall back to SQLite.
+  envPrefix: DB_
+
+# Redis is mandatory, not optional caching: it backs sessions, the cache,
+# and the Celery broker and result backend. Floppy will not start without
+# it.
+redis:
+  enabled: true
+  persistence: false
+  # Floppy takes a single REDIS_URL; a HOST/PORT pair would be ignored and
+  # it would quietly try localhost.
+  envUrlName: REDIS_URL
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8000
+        protocol: TCP
+
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  # PUID/PGID are how Floppy is told which identity to drop to after its
+  # root phase. See the note above.
+  - name: PUID
+    value: "1000"
+  - name: PGID
+    value: "1000"
+  # Django signing key. The only variable Floppy genuinely requires -
+  # generate a real random value and pass it through a Secret in a
+  # consuming GitOps repo's values override; this placeholder exists only
+  # so the chart renders out of the box.
+  - name: SECRET
+    value: "changeme-generate-a-real-random-value"
+  # 🚨 SECURITY: this defaults to True upstream and provisions a
+  # publicly-known `demo` / `demodemo` account. On an internet-facing
+  # hostname that is an open door, so it is set explicitly rather than
+  # left to the image's own default.
+  - name: DEMO_ACCOUNT_ENABLED
+    value: "False"
+  # Behind a reverse proxy/gateway, Floppy returns 403 on every request
+  # without these - Django rejects the Host header as untrusted, and
+  # without the forwarded-proto hints it builds http:// URLs that then
+  # fail its own https-only cookie checks.
+  #
+  # ⚠️ COMMA-SEPARATED, AND BOTH NAMES ARE REQUIRED. URLS feeds TWO Django
+  # settings - each entry is appended to CSRF_TRUSTED_ORIGINS, and its
+  # hostname to ALLOWED_HOSTS. A hostname missing here gets a flat 400
+  # from Django before Floppy sees the request. Set this through a values
+  # override to the real public hostname(s) - the placeholder below will
+  # not pass its own probes (see livenessProbe/readinessProbe/startupProbe
+  # below, which send a matching Host header).
+  - name: URLS
+    value: "https://floppy.example.com"
+  - name: USE_X_FORWARDED_PROTO
+    value: "True"
+  - name: USE_X_FORWARDED
+    value: "True"
+  # Scheduled CSV exports and raw database snapshots. Without BACKUP_DIR
+  # mounted these are written inside the container and vanish on restart.
+  - name: BACKUP_DIR
+    value: /floppy/backups
+
+# ⚠️ All three probes send an explicit Host header matching the first
+# entry of `env`'s URLS value above.
+#
+# The kubelet probes by pod IP, and Django validates HTTP_HOST against
+# ALLOWED_HOSTS (derived from URLS). Without the header every probe gets:
+#
+#   django.core.exceptions.DisallowedHost: Invalid HTTP_HOST header:
+#   '10.42.1.112:8000'. You may need to add '10.42.1.112' to ALLOWED_HOSTS.
+#
+# returned as HTTP 400, so the pod never becomes Ready. Sending the real
+# hostname is better than widening ALLOWED_HOSTS to the pod CIDR - pod IPs
+# are ephemeral, and loosening host validation to make a health check pass
+# weakens a real defence against Host-header attacks.
+livenessProbe:
+  httpGet:
+    path: /ping/
+    port: http
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    httpHeaders:
+      - name: Host
+        value: floppy.example.com
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /health/
+    port: http
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    httpHeaders:
+      - name: Host
+        value: floppy.example.com
+  initialDelaySeconds: 20
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+# 120 x 5s = 600s.
+#
+# Floppy is a Django app with a very large migration set - the `users` app
+# alone has 80+ migrations, and several are data migrations that walk
+# existing rows. On an empty database the first start runs all of them
+# before gunicorn binds a port. A too-short startup window kills the
+# container MID-MIGRATION and the next start begins again from a partially
+# migrated schema.
+#
+# That failure is deceptive: the log just stops partway through
+# "Applying ...OK" lines with no error, because nothing actually failed.
+# The only tell is the restart count incrementing at exactly the probe
+# budget.
+#
+# Only the first boot needs this; later starts reuse the schema and come
+# up in seconds, and a startupProbe stops running once it passes, so it
+# costs nothing at steady state.
+startupProbe:
+  httpGet:
+    path: /ping/
+    port: http
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    httpHeaders:
+      - name: Host
+        value: floppy.example.com
+  periodSeconds: 5
+  failureThreshold: 120
+
+# -- Scheduled CSV exports and raw database snapshots, and Floppy's own
+# OIDC/SSO secrets. Empty by default - a consuming GitOps repo mounts its
+# own backup share and SSO secret through its own values override.
+volumes: []
+volumeMounts: []
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Floppy reads its cgroup memory limit and sizes itself into standard /
+# constrained / minimal tiers, so the limit here is a real tuning input
+# rather than only a backstop. 2Gi keeps it in the standard tier.
+resources:
+  requests:
+    cpu: 50m
+    memory: 768Mi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+# -- SSO against an OIDC provider (Authelia, Authentik, etc.).
+#
+# Floppy uses django-allauth. The provider block is a JSON document
+# containing the client secret, so the whole thing should be supplied from
+# a sealed/mounted Secret via SOCIALACCOUNT_PROVIDERS_FILE rather than an
+# env var - the documented pattern for exactly this case.
+#
+# Callback URL is /accounts/oidc/<provider_id>/login/callback/, where
+# provider_id is the `provider_id` inside that JSON. It must match the
+# redirect_uris entry on the OIDC client verbatim.
+#
+# Floppy DOES implement PKCE (OAUTH_PKCE_ENABLED), so an OIDC client can
+# safely be registered with require_pkce: true.
+#
+# ⚠️ REGISTRATION is a single switch over BOTH signup paths, local and SSO -
+# allauth's social signup delegates to the same account adapter
+# (socialaccount/adapter.py -> get_account_adapter().is_open_for_signup()).
+# So REGISTRATION=False is not "SSO only": it blocks SSO signup as well. A
+# first SSO login would complete the entire OIDC exchange and then die on
+# Floppy's "Sign Up Closed" page, which reads like an SSO fault and is not
+# one - creating an account by hand does not help either, since allauth
+# still runs the signup flow for a user with no linked SocialAccount.
+#
+# ⚠️ SOCIALACCOUNT_ONLY is NOT what closes local signup. It was tried as
+# the whole fix and it still published an open registration form: allauth
+# only skips signup/ in its OWN urls.py, which Floppy overrides with its
+# own CustomSignupView (always registered, unconditionally) - and the
+# SOCIALACCOUNT_ONLY non-GET guard is on the login view, not the signup
+# view. For signup it only hides the form fields, which looks identical to
+# "closed" in a browser and is not a control. What it DOES do: the login
+# guard is real, so local PASSWORD login returns 403 on POST - making SSO
+# the only way to authenticate.
+#
+# If the goal is "SSO-only, no open public registration", the actual fix
+# is to leave REGISTRATION=True (so SSO signup keeps working) and close the
+# local signup form at the REVERSE PROXY/GATEWAY layer instead - Floppy
+# registers the signup URL unconditionally, so no app-level setting can
+# close it while leaving SSO able to create accounts.
+socialProviders: "allauth.socialaccount.providers.openid_connect"
+
+# -- Pins a known user's API token to a fixed, reproducible value, so that
+# an external webhook URL (e.g. a Jellyfin plugin pointed at Floppy's
+# /webhook/jellyfin/<token>) can be committed to git.
+#
+# Floppy generates users.User.token itself (a random token_urlsafe(24)) and
+# exposes no API for reading or setting it - the webhook view looks up
+# User.objects.get(token=...) directly. Reading the generated value out of
+# Postgres by hand and sealing that works too, but leaves a cluster rebuilt
+# from backup with a different token and a webhook URL that 401s - this
+# bootstrap job makes the token itself reproducible instead.
+#
+# ⚠️ Clicking "Regenerate" on Floppy's Integrations page breaks any webhook
+# built against the old token. Nothing in Floppy reports it - the caller
+# just starts getting 401s and tracking silently stops. The next sync of
+# this job puts the pinned value back. Use a separate, unpinned App Token
+# for anything else, which is what they are for - they are scoped and
+# revocable one at a time.
+#
+# Disabled by default - a consuming GitOps repo supplies real
+# FLOPPY_WEBHOOK_TOKEN/FLOPPY_WEBHOOK_USER values (from a Secret) through
+# its own values override before enabling this.
+bootstrap:
+  enabled: false
+  # Floppy's own image: this runs manage.py against Floppy's models, so it
+  # needs the app code and its venv, not a generic shell. Templated so it
+  # follows the digest Image Updater writes above.
+  image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+  command: ["/bin/sh", "-c"]
+  ttlSecondsAfterFinished: 3600
+  # No rbac block: this talks only to Postgres, never to the Kubernetes
+  # API.
+  # @schema
+  # items:
+  #   type: object
+  #   additionalProperties: true
+  # @schema
+  env:
+    # Minimum Django needs to import settings and reach the database.
+    # REDIS_URL, URLS and the OIDC file are not required because nothing
+    # here serves a request.
+    - name: DB_HOST
+      value: ""
+    - name: DB_PORT
+      value: "5432"
+    - name: DB_NAME
+      value: ""
+    - name: DB_USER
+      value: ""
+    - name: DB_PASSWORD
+      value: ""
+    - name: SECRET
+      value: ""
+    - name: FLOPPY_WEBHOOK_TOKEN
+      value: ""
+    - name: FLOPPY_WEBHOOK_USER
+      value: ""
+    # ⚠️ The Python lives in an env var, not inline in `script`, and that
+    # is forced rather than stylistic. common.bootstrapJob renders the
+    # script with a uniform indent prefixed onto EVERY line. Shell does
+    # not care. Python does: the first line arrives unindented and the
+    # rest do not, so any inline block dies with IndentationError. It also
+    # rules out a heredoc, whose terminator would be indented and never
+    # match. Passing it through the environment preserves the string
+    # exactly as written here.
+    - name: PIN_SCRIPT
+      value: |
+        import os
+        import sys
+
+        from users.models import User
+
+        username = os.environ["FLOPPY_WEBHOOK_USER"]
+        token = os.environ["FLOPPY_WEBHOOK_TOKEN"].strip()
+
+        if not token:
+            sys.exit("FLOPPY_WEBHOOK_TOKEN is empty")
+
+        user = User.objects.filter(username=username).first()
+        if user is None:
+            # Expected on a freshly restored cluster: accounts are
+            # created by the first SSO login, so there is nobody to pin
+            # yet. Exit clean - failing here would leave the GitOps
+            # tooling permanently Degraded for a condition that resolves
+            # itself on its own. The next sync pins it.
+            print("user %r does not exist yet - nothing to pin" % username)
+            raise SystemExit(0)
+
+        if user.token == token:
+            print("token already pinned for %r" % username)
+            raise SystemExit(0)
+
+        # User.token is unique=True. Assigning a value another account
+        # already holds would raise IntegrityError mid-save; say why
+        # instead.
+        if User.objects.filter(token=token).exclude(pk=user.pk).exists():
+            sys.exit("another account already holds this token - refusing")
+
+        user.token = token
+        user.save(update_fields=["token"])
+        print("pinned token for %r" % username)
+  script: |
+    set -eu
+    cd /floppy
+
+    # PostSync already implies a healthy Deployment, so the database is
+    # up. This only covers the window where Postgres is failing over.
+    i=1
+    while [ "$i" -le 30 ]; do
+        if echo 'pass' | python manage.py shell >/dev/null 2>&1; then
+            break
+        fi
+        echo "[$i/30] waiting for floppy's database"
+        i=$((i + 1))
+        sleep 5
+    done
+
+    # manage.py shell propagates the exit code - a SystemExit("message")
+    # from the script above fails the Job rather than logging and
+    # returning 0.
+    python manage.py shell -c "$PIN_SCRIPT"
