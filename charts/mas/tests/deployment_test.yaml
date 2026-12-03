@@ -1,0 +1,50 @@
+suite: mas deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "1.25.1@sha256:54f03be8ef26b9a6f2ab594d2a4c6e8074c3c09fbe05890a00ea50939d3e152a"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/element-hq/matrix-authentication-service:1.25.1@sha256:54f03be8ef26b9a6f2ab594d2a4c6e8074c3c09fbe05890a00ea50939d3e152a
+
+  - it: probes the internal listener, not the public one
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: internal
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: internal
+
+  - it: exposes both the public and internal ports
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8080
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: internal
+            containerPort: 8081
+            protocol: TCP
+
+  - it: stays at one replica, since schema migrations race if two pods start together
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: runs as the fixed 10000:10000 uid/gid with a read-only root filesystem
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 10000
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true

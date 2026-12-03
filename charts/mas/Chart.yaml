@@ -1,0 +1,48 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: mas
+description: Matrix Authentication Service - the OIDC-native authentication front end for Synapse
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - matrix
+  - matrix-authentication-service
+  - synapse
+  - oidc
+  - sso
+
+home: https://github.com/element-hq/matrix-authentication-service
+sources:
+  - https://github.com/element-hq/matrix-authentication-service
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No icon: matrix.png on dashboard-icons represents Matrix generally, not
+# specifically this component, and upstream ships no standalone logo
+# asset at a stable URL.
+
+annotations:
+  artifacthub.io/category: security
+  artifacthub.io/license: AGPL-3.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

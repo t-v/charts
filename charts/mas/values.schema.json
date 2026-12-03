@@ -1,0 +1,994 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "args": {
+      "description": "The image's ENTRYPOINT is `mas-cli`, so this is `mas-cli server`.\nMigrations are deliberately NOT disabled with --no-migrate: MAS runs\npending schema migrations at startup and also syncs `upstream_oauth2`\nand `clients` from the config into its database - both of which a\nconsuming GitOps repo's own config.yaml relies on.",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "required": []
+      },
+      "title": "args",
+      "type": "array"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "configMaps": {
+      "additionalProperties": true,
+      "description": "-------------------------------------------------------------------------\nconfig.yaml\n-------------------------------------------------------------------------\n\nEverything under configMaps.config.data.config.yaml below is a GENERIC\nstarting point. A consuming GitOps repo overrides the whole block with\nits own real hostnames, homeserver endpoint, upstream OIDC provider (if\nany) and admin_users/registration allowlist through its own values\noverride - none of this has a safe environment-specific default.\n",
+      "properties": {
+        "config": {
+          "properties": {
+            "data": {
+              "properties": {
+                "config.yaml": {
+                  "default": "http:\n  public_base: http://localhost:8080/\n  issuer: http://localhost:8080/\n  listeners:\n  - name: web\n    resources:\n    - name: discovery\n    - name: human\n    - name: oauth\n    - name: compat\n    # NOT OPTIONAL, despite nothing in MAS failing to start\n    # without it. The account UI served by `human`\n    # (/account/sessions) is a frontend app that fetches\n    # POST /graphql - without this resource that path 404s and\n    # session management breaks while login, consent and every\n    # API keep working, which looks like a client bug rather\n    # than a missing listener resource.\n    - name: graphql\n    - name: assets\n      path: /usr/local/share/mas-cli/assets/\n    binds:\n    - address: \"[::]:8080\"\n  - name: internal\n    resources:\n    - name: health\n    - name: prometheus\n    - name: adminapi\n    binds:\n    - address: \"[::]:8081\"\n\n# ---------------------------------------------------------------\n# Database\n# ---------------------------------------------------------------\n#\n# MAS accepts `password_file`, so a CloudNativePG-generated\n# password can be read straight from a mounted Secret and never\n# has to be templated or interpolated - unlike Synapse, which\n# needs an initContainer for the same job.\ndatabase:\n  host: mas-db-rw.mas.svc.cluster.local\n  port: 5432\n  username: mas\n  database: mas\n  password_file: /db/password\n  max_connections: 10\n\n# ---------------------------------------------------------------\n# Secrets\n# ---------------------------------------------------------------\nsecrets:\n  # WARNING: NEVER CHANGE THIS AFTER FIRST START. It encrypts\n  # cookies and database fields; changing it loses every\n  # encrypted value in the database, including upstream provider\n  # client secrets.\n  encryption_file: /secrets/encryption\n  keys:\n  # An RSA key is MANDATORY: the OIDC core spec requires RS256\n  # support from a provider, and MAS refuses to start without one.\n  - key_file: /secrets/rsa.key\n\n# ---------------------------------------------------------------\n# The homeserver it fronts\n# ---------------------------------------------------------------\nmatrix:\n  kind: synapse\n  # The Matrix server_name, NOT a URL, and it must match Synapse's\n  # own `server_name` exactly if migrating existing sessions with\n  # syn2mas.\n  homeserver: localhost\n  endpoint: http://synapse.synapse.svc.cluster.local:8008\n  secret_file: /secrets/matrix.secret\n\n# ---------------------------------------------------------------\n# Password login\n# ---------------------------------------------------------------\n#\n# WARNING: THE TWO SCHEMES ARE NOT INTERCHANGEABLE AND THE ORDER\n# IS CHECKED. syn2mas REFUSES TO MIGRATE unless scheme version 1\n# is bcrypt - that is the algorithm Synapse hashes existing\n# passwords with. Version 2 (argon2id) is what new and changed\n# passwords use, so hashes upgrade themselves as people log in.\npasswords:\n  enabled: true\n  schemes:\n  - version: 1\n    algorithm: bcrypt\n    unicode_normalization: true\n  - version: 2\n    algorithm: argon2id\n\n# ---------------------------------------------------------------\n# Account self-service\n# ---------------------------------------------------------------\naccount:\n  password_registration_enabled: false\n  account_deactivation_allowed: false\n  password_recovery_enabled: false\n  login_with_email_allowed: false\n  email_change_allowed: false\n  displayname_change_allowed: true\n  password_change_allowed: true\n\ntelemetry:\n  metrics:\n    exporter: prometheus\n",
+                  "title": "config.yaml",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "config.yaml"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "configMaps"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "description": "Environment variables for the primary container, in the usual\n`{name, value}` / `{name, valueFrom}` Kubernetes shape.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater\nexactly like `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres initContainer common.deployment\ninjects because postgres.enabled is true below.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The MAS image. See https://github.com/element-hq/matrix-authentication-service/pkgs/container/matrix-authentication-service.\n\nWARNING: consider pinning this to an exact version rather than `latest`\nin a consuming GitOps repo. MAS owns every session on the homeserver and\nits schema migrations run automatically at startup - an unattended\nupdate that breaks login is not a config revert, it is a database-schema\nrollback. The blast radius and recovery cost are both worse here than\nfor most other apps.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/element-hq/matrix-authentication-service",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.\n\nWARNING: single-domain is strongly recommended. MAS becomes the OIDC\nISSUER, and an issuer is as permanent as a Matrix server_name: it is\nbaked into every token it signs and compared on every validation. A\nsecond hostname would be a second identity for something that can only\nhave one.\n\nWARNING: no ExtAuthz/forward-auth SecurityPolicy belongs in front of\nthis route, and that is not a judgement call. MAS *is* the login page -\nputting an auth proxy in front of it would require authenticating in\norder to authenticate, and would break every Matrix client, which\nspeaks the compat API with a bearer token and follows no redirect.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "Probes hit the INTERNAL listener, not the public one. `health` is\nonly mounted there, and pointing a probe at the public port would be\ntesting the login page rather than the service.",
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "internal",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 20,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "properties": {
+        "checksum/config": {
+          "default": "{{ toYaml .Values.configMaps | sha256sum }}",
+          "title": "checksum/config",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checksum/config"
+      ],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "properties": {
+        "fsGroup": {
+          "default": 10000,
+          "description": "Both secret volumes are projected 0440, so the process needs this\ngid to read them.",
+          "title": "fsGroup",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "-------------------------------------------------------------------------\nDatabase - CloudNativePG\n-------------------------------------------------------------------------\n\nDisabled by default - a consuming GitOps repo should enable this (and\npoint storageClass/backup at real infrastructure) through its own\nvalues override. No C collation requirement: that is a Synapse\nconstraint about byte-order room-state ordering and has no equivalent\nhere.",
+      "properties": {
+        "database": {
+          "default": "mas",
+          "title": "database",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "owner": {
+          "default": "mas",
+          "title": "owner",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "database",
+        "owner"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "internal",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "description": "ONE REPLICA. Not a scaling decision - schema migrations run at\nstartup, and two pods starting together can race each other on them.",
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "description": "Deliberately NO cpu limit. Argon2id is CPU-bound by design, and CFS\nthrottling during a login burst would show up as logins that hang\nrather than as a resource alert.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "512Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "50m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "128Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "default": false,
+          "title": "allowPrivilegeEscalation",
+          "type": "boolean"
+        },
+        "readOnlyRootFilesystem": {
+          "default": true,
+          "title": "readOnlyRootFilesystem",
+          "type": "boolean"
+        },
+        "runAsGroup": {
+          "default": 10000,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsNonRoot": {
+          "default": true,
+          "title": "runAsNonRoot",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "default": 10000,
+          "title": "runAsUser",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "allowPrivilegeEscalation",
+        "readOnlyRootFilesystem"
+      ],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "internal": {
+          "description": "SEPARATE LISTENER, and it must not be routed. Carries `adminapi`\n(full control over every account), `prometheus` and `health`. MAS's\nown docs say the admin API is safe to expose because it is gated by\nthe urn:mas:admin scope, but there is no reason to take that bet when\na second ClusterIP port costs nothing - there is deliberately no\nHTTPRoute for this port in this chart; it is reachable only from\ninside the cluster.",
+          "properties": {
+            "ports": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "internal",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "port": {
+                        "default": 8081,
+                        "title": "port",
+                        "type": "integer"
+                      },
+                      "protocol": {
+                        "default": "TCP",
+                        "title": "protocol",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "port",
+                      "protocol"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "ports",
+              "type": "array"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports"
+          ],
+          "title": "internal",
+          "type": "object"
+        },
+        "main": {
+          "description": "Public: everything a browser or a Matrix client talks to.",
+          "properties": {
+            "ports": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "http",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "port": {
+                        "default": 8080,
+                        "title": "port",
+                        "type": "integer"
+                      },
+                      "protocol": {
+                        "default": "TCP",
+                        "title": "protocol",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "port",
+                      "protocol"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "ports",
+              "type": "array"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main",
+        "internal"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "RollingUpdate",
+      "description": "Deployment strategy type.",
+      "enum": [
+        "RollingUpdate",
+        "Recreate"
+      ],
+      "required": [],
+      "title": "strategyType"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/conf",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "config",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/secrets",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "secrets",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/db",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "db",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "configMap": {
+                "properties": {
+                  "name": {
+                    "default": "mas-config",
+                    "title": "name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "title": "configMap",
+                "type": "object"
+              },
+              "name": {
+                "default": "config",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "configMap"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "secrets",
+                "title": "name",
+                "type": "string"
+              },
+              "secret": {
+                "properties": {
+                  "defaultMode": {
+                    "default": 440,
+                    "description": "0440: readable by root and by the fsGroup the process runs as.\n0400 would leave the non-root process unable to read its own\nsigning key.",
+                    "title": "defaultMode",
+                    "type": "integer"
+                  },
+                  "secretName": {
+                    "default": "mas-secrets",
+                    "title": "secretName",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "secretName",
+                  "defaultMode"
+                ],
+                "title": "secret",
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "secret"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "db",
+                "title": "name",
+                "type": "string"
+              },
+              "secret": {
+                "properties": {
+                  "defaultMode": {
+                    "default": 440,
+                    "title": "defaultMode",
+                    "type": "integer"
+                  },
+                  "secretName": {
+                    "default": "mas-db-app",
+                    "title": "secretName",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "secretName",
+                  "defaultMode"
+                ],
+                "title": "secret",
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "secret"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "args",
+    "services",
+    "ingress",
+    "volumes",
+    "volumeMounts",
+    "podAnnotations",
+    "securityContext",
+    "podSecurityContext",
+    "livenessProbe",
+    "readinessProbe",
+    "serviceAccount",
+    "resources",
+    "replicaCount",
+    "autoscaling",
+    "postgres"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,303 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for mas.
+# This is a YAML-formatted file.
+#
+# Matrix Authentication Service (MAS) - the OIDC-native authentication
+# front end for Synapse. Installing this chart does NOT by itself move
+# authentication away from an existing Synapse deployment: MAS can run
+# alongside Synapse's own login while its configuration, database and any
+# upstream OIDC provider are verified, with the cutover to
+# `matrix_authentication_service` in Synapse's own config happening as a
+# separate, deliberate, one-way step (see upstream's `syn2mas` tooling).
+
+# -- The MAS image. See https://github.com/element-hq/matrix-authentication-service/pkgs/container/matrix-authentication-service.
+#
+# WARNING: consider pinning this to an exact version rather than `latest`
+# in a consuming GitOps repo. MAS owns every session on the homeserver and
+# its schema migrations run automatically at startup - an unattended
+# update that breaks login is not a config revert, it is a database-schema
+# rollback. The blast radius and recovery cost are both worse here than
+# for most other apps.
+image:
+  repository: ghcr.io/element-hq/matrix-authentication-service
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater
+# exactly like `image` above - see the `common` library chart's values.
+extraImages:
+  # busybox for the wait-for-postgres initContainer common.deployment
+  # injects because postgres.enabled is true below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# -- The image's ENTRYPOINT is `mas-cli`, so this is `mas-cli server`.
+# Migrations are deliberately NOT disabled with --no-migrate: MAS runs
+# pending schema migrations at startup and also syncs `upstream_oauth2`
+# and `clients` from the config into its database - both of which a
+# consuming GitOps repo's own config.yaml relies on.
+args:
+  - "server"
+  - "--config"
+  - "/conf/config.yaml"
+
+services:
+  # -- Public: everything a browser or a Matrix client talks to.
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 8080
+        protocol: TCP
+  # -- SEPARATE LISTENER, and it must not be routed. Carries `adminapi`
+  # (full control over every account), `prometheus` and `health`. MAS's
+  # own docs say the admin API is safe to expose because it is gated by
+  # the urn:mas:admin scope, but there is no reason to take that bet when
+  # a second ClusterIP port costs nothing - there is deliberately no
+  # HTTPRoute for this port in this chart; it is reachable only from
+  # inside the cluster.
+  internal:
+    type: ClusterIP
+    ports:
+      - name: internal
+        port: 8081
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: single-domain is strongly recommended. MAS becomes the OIDC
+# ISSUER, and an issuer is as permanent as a Matrix server_name: it is
+# baked into every token it signs and compared on every validation. A
+# second hostname would be a second identity for something that can only
+# have one.
+#
+# WARNING: no ExtAuthz/forward-auth SecurityPolicy belongs in front of
+# this route, and that is not a judgement call. MAS *is* the login page -
+# putting an auth proxy in front of it would require authenticating in
+# order to authenticate, and would break every Matrix client, which
+# speaks the compat API with a bearer token and follows no redirect.
+ingress:
+  enabled: false
+  hosts: []
+
+# ---------------------------------------------------------------------------
+# config.yaml
+# ---------------------------------------------------------------------------
+#
+# Everything under configMaps.config.data.config.yaml below is a GENERIC
+# starting point. A consuming GitOps repo overrides the whole block with
+# its own real hostnames, homeserver endpoint, upstream OIDC provider (if
+# any) and admin_users/registration allowlist through its own values
+# override - none of this has a safe environment-specific default.
+#
+# @schema
+# additionalProperties: true
+# @schema
+configMaps:
+  config:
+    data:
+      config.yaml: |
+        http:
+          public_base: http://localhost:8080/
+          issuer: http://localhost:8080/
+          listeners:
+          - name: web
+            resources:
+            - name: discovery
+            - name: human
+            - name: oauth
+            - name: compat
+            # NOT OPTIONAL, despite nothing in MAS failing to start
+            # without it. The account UI served by `human`
+            # (/account/sessions) is a frontend app that fetches
+            # POST /graphql - without this resource that path 404s and
+            # session management breaks while login, consent and every
+            # API keep working, which looks like a client bug rather
+            # than a missing listener resource.
+            - name: graphql
+            - name: assets
+              path: /usr/local/share/mas-cli/assets/
+            binds:
+            - address: "[::]:8080"
+          - name: internal
+            resources:
+            - name: health
+            - name: prometheus
+            - name: adminapi
+            binds:
+            - address: "[::]:8081"
+
+        # ---------------------------------------------------------------
+        # Database
+        # ---------------------------------------------------------------
+        #
+        # MAS accepts `password_file`, so a CloudNativePG-generated
+        # password can be read straight from a mounted Secret and never
+        # has to be templated or interpolated - unlike Synapse, which
+        # needs an initContainer for the same job.
+        database:
+          host: mas-db-rw.mas.svc.cluster.local
+          port: 5432
+          username: mas
+          database: mas
+          password_file: /db/password
+          max_connections: 10
+
+        # ---------------------------------------------------------------
+        # Secrets
+        # ---------------------------------------------------------------
+        secrets:
+          # WARNING: NEVER CHANGE THIS AFTER FIRST START. It encrypts
+          # cookies and database fields; changing it loses every
+          # encrypted value in the database, including upstream provider
+          # client secrets.
+          encryption_file: /secrets/encryption
+          keys:
+          # An RSA key is MANDATORY: the OIDC core spec requires RS256
+          # support from a provider, and MAS refuses to start without one.
+          - key_file: /secrets/rsa.key
+
+        # ---------------------------------------------------------------
+        # The homeserver it fronts
+        # ---------------------------------------------------------------
+        matrix:
+          kind: synapse
+          # The Matrix server_name, NOT a URL, and it must match Synapse's
+          # own `server_name` exactly if migrating existing sessions with
+          # syn2mas.
+          homeserver: localhost
+          endpoint: http://synapse.synapse.svc.cluster.local:8008
+          secret_file: /secrets/matrix.secret
+
+        # ---------------------------------------------------------------
+        # Password login
+        # ---------------------------------------------------------------
+        #
+        # WARNING: THE TWO SCHEMES ARE NOT INTERCHANGEABLE AND THE ORDER
+        # IS CHECKED. syn2mas REFUSES TO MIGRATE unless scheme version 1
+        # is bcrypt - that is the algorithm Synapse hashes existing
+        # passwords with. Version 2 (argon2id) is what new and changed
+        # passwords use, so hashes upgrade themselves as people log in.
+        passwords:
+          enabled: true
+          schemes:
+          - version: 1
+            algorithm: bcrypt
+            unicode_normalization: true
+          - version: 2
+            algorithm: argon2id
+
+        # ---------------------------------------------------------------
+        # Account self-service
+        # ---------------------------------------------------------------
+        account:
+          password_registration_enabled: false
+          account_deactivation_allowed: false
+          password_recovery_enabled: false
+          login_with_email_allowed: false
+          email_change_allowed: false
+          displayname_change_allowed: true
+          password_change_allowed: true
+
+        telemetry:
+          metrics:
+            exporter: prometheus
+
+volumes:
+  - name: config
+    configMap:
+      name: mas-config
+  - name: secrets
+    secret:
+      secretName: mas-secrets
+      # 0440: readable by root and by the fsGroup the process runs as.
+      # 0400 would leave the non-root process unable to read its own
+      # signing key.
+      defaultMode: 0440
+  # The CloudNativePG-generated credential. Mounted rather than
+  # templated - see the note on `password_file` above.
+  - name: db
+    secret:
+      secretName: mas-db-app
+      defaultMode: 0440
+volumeMounts:
+  - name: config
+    mountPath: /conf
+    readOnly: true
+  - name: secrets
+    mountPath: /secrets
+    readOnly: true
+  - name: db
+    mountPath: /db
+    readOnly: true
+
+podAnnotations:
+  checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10000
+  runAsGroup: 10000
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+podSecurityContext:
+  # Both secret volumes are projected 0440, so the process needs this
+  # gid to read them.
+  fsGroup: 10000
+
+# -- Probes hit the INTERNAL listener, not the public one. `health` is
+# only mounted there, and pointing a probe at the public port would be
+# testing the login page rather than the service.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: internal
+  initialDelaySeconds: 20
+  periodSeconds: 30
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /health
+    port: internal
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Deliberately NO cpu limit. Argon2id is CPU-bound by design, and CFS
+# throttling during a login burst would show up as logins that hang
+# rather than as a resource alert.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# -- ONE REPLICA. Not a scaling decision - schema migrations run at
+# startup, and two pods starting together can race each other on them.
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+# ---------------------------------------------------------------------------
+# Database - CloudNativePG
+# ---------------------------------------------------------------------------
+#
+# Disabled by default - a consuming GitOps repo should enable this (and
+# point storageClass/backup at real infrastructure) through its own
+# values override. No C collation requirement: that is a Synapse
+# constraint about byte-order room-state ordering and has no equivalent
+# here.
+postgres:
+  enabled: false
+  database: mas
+  owner: mas
