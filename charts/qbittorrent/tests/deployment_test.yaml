@@ -1,0 +1,49 @@
+suite: qbittorrent deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "5.1.2"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/qbittorrent/docker-qbittorrent-nox:5.1.2
+
+  - it: runs as uid 99, matching the LinuxServer-style NFS convention
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 99
+
+  - it: clears a stale lockfile before exec-ing into tini on every start
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].command
+          content: "/bin/sh"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "rm -f /config/qBittorrent/config/lockfile"
+
+  - it: exposes http and bittorrent ports
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8080
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: qbit-tcp
+            containerPort: 6881
+            protocol: TCP

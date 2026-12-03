@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for qbittorrent.
+# This is a YAML-formatted file.
+
+# -- The qbittorrent-nox image. See
+# https://github.com/qbittorrent/docker-qbittorrent-nox/pkgs/container/docker-qbittorrent-nox.
+image:
+  repository: ghcr.io/qbittorrent/docker-qbittorrent-nox
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# -- Only one instance may own the /config lockfile and the resume data.
+strategyType: Recreate
+
+env:
+  - name: QBTPUID_VERSION
+    value: "latest"
+  - name: QBT_LEGAL_NOTICE
+    value: "confirm"
+  - name: QBT_CONFIG_PATH
+    value: "/config"
+  - name: QBT_DOWNLOADS_PATH
+    value: "/downloads"
+  - name: QBT_TORRENTING_PORT
+    value: "6881"
+  - name: QBT_WEBUI_PORT
+    value: "8080"
+
+securityContext:
+  runAsUser: 99
+  runAsGroup: 100
+podSecurityContext:
+  fsGroup: 100
+  runAsUser: 99
+  runAsGroup: 100
+
+# -- Two Services: the web UI, and the BitTorrent listener for peer
+# connections. A consuming GitOps repo exposing the BitTorrent port
+# externally typically uses a NodePort or LoadBalancer here, since it is
+# not an HTTP service and cannot go through a gateway/ingress.
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 8080
+        protocol: TCP
+  bittorrent:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: qbit-tcp
+        port: 6881
+        protocol: TCP
+      - name: qbit-udp
+        port: 6881
+        protocol: UDP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Probe timings are deliberate, not the chart's own earlier default of
+# timeoutSeconds: 1.
+#
+# WARNING: a slow /config filesystem (an NFS mount, for example) can take
+# longer than a second to respond, and three of those in a row get the
+# container SIGKILLed - qBittorrent leaves `lockfile` behind when it dies
+# that way. Every restart after that sees the lock, decides another
+# instance owns the config, and exits 0 within a second with NO log output
+# at all, which reads like the container doing nothing rather than
+# refusing to start.
+#
+# The startupProbe absorbs a slow first read of the torrent state, and the
+# wider liveness timeout stops a slow round-trip from being read as death.
+startupProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 5
+  failureThreshold: 30
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# -- Clears a stale lock before qBittorrent starts, on EVERY container
+# start.
+#
+# This has to be in the main container's command, not an initContainer.
+# An initContainer runs once per POD; when the qBittorrent container
+# dies, Kubernetes restarts it inside the same pod and the initContainer
+# does NOT run again - a container that dies holding the lock would
+# otherwise restart against its own lock forever.
+#
+# Safe here because this Deployment is replicas: 1 with strategyType
+# Recreate, so no second instance can legitimately hold the lock.
+#
+# `exec` matters: it replaces the shell so tini stays PID 1 and signals
+# still reach qBittorrent. The image's entrypoint is
+#   /sbin/tini -g -- /entrypoint.sh
+# and that is reproduced exactly below.
+command: ["/bin/sh", "-c"]
+args:
+  - |
+    rm -f /config/qBittorrent/config/lockfile /config/qBittorrent/config/ipc-socket 2>/dev/null
+    exec /sbin/tini -g -- /entrypoint.sh
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own downloads share here through its own values override.
+volumes:
+  - name: run
+    emptyDir: {}
+
+# -- Mount points matching `volumes` above.
+volumeMounts:
+  - name: run
+    mountPath: "/run"
+
+# -- Claims, in the KEYED form (NOT the enabled-at-top-level shape, which
+# means "one unnamed PVC for the whole chart" and cannot express a
+# second claim). Both entries disabled by default - a consuming GitOps
+# repo promotes them through its own values override.
+#
+# WARNING: `temp-downloads` is in-flight download scratch space - fast
+# local storage, not backed up, this is transient data by definition.
+# `config` is session state (torrents, resume data, settings) and should
+# be backed up.
+persistence:
+  temp-downloads:
+    enabled: false
+    mountPath: /downloads
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- WARNING: this is a CEILING for a download burst, not a sizing of
+# resting usage. Measuring an idle pod and fitting to it is a known
+# mistake here - qBittorrent's own `memory_working_set_limit` is a
+# config-file setting, not an enforced cgroup limit, and it does not cap
+# real growth: heap tracks the download rate almost exactly and keeps
+# climbing for as long as a burst lasts. Deliberately NO cpu limit - CFS
+# throttling starves health handlers and shows up as mysterious probe
+# failures and restarts, not as slowness.
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 4Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
