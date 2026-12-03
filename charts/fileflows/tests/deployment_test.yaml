@@ -1,0 +1,59 @@
+suite: fileflows deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "stable"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/revenz/fileflows:stable
+
+  - it: exposes port 5000, not the host-side 19200 from upstream's docs
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 5000
+
+  - it: mounts the data and logs volumes when persistence is enabled
+    set:
+      persistence:
+        data:
+          enabled: true
+          mountPath: "/app/Data"
+        logs:
+          enabled: true
+          mountPath: "/app/Logs"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: data
+            mountPath: "/app/Data"
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: logs
+            mountPath: "/app/Logs"
+
+  - it: mounts scratch and common emptyDir volumes by default
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: temp
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: common
+            emptyDir: {}

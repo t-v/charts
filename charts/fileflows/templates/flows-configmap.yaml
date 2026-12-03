@@ -1,0 +1,29 @@
+{{/*
+FileFlows flow definitions, shipped from git.
+
+FileFlows keeps flows in its own database on the config PVC, which is runtime
+state - exactly the class of thing docs/BACKUP-INVENTORY.md calls out as
+"invisible to a redeploy". A flow built in the UI exists only there; rebuild
+the cluster and the processing pipeline is gone.
+
+So the flow lives in files/ as JSON and is pushed in by the seed-flows job in
+values.yaml. The UID inside each file is FIXED, which is what makes the push an
+upsert rather than a duplicate-every-sync.
+
+⚠️ Editing a seeded flow in the UI works, and is then overwritten on the next
+sync. Treat files/*.json as the source and the UI as a preview.
+*/}}
+{{- $flows := .Files.Glob "files/flow-*.json" }}
+{{- if $flows }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-flows
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := $flows }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

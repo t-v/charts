@@ -1,0 +1,20 @@
+suite: fileflows flows configmap
+templates:
+  - templates/flows-configmap.yaml
+tests:
+  - it: ships all three shipped flows, disabled by default
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-fileflows-flows
+      - matchRegex:
+          path: data["flow-validate-fix-audio.json"]
+          pattern: '"Enabled":\s*false'
+      - matchRegex:
+          path: data["flow-validate-fix-audio-h264.json"]
+          pattern: '"Enabled":\s*false'
+      - matchRegex:
+          path: data["flow-validate-fix-audio-hevc.json"]
+          pattern: '"Enabled":\s*false'

@@ -1,0 +1,36 @@
+suite: fileflows jobs
+templates:
+  - templates/jobs.yaml
+tests:
+  - it: renders seed-flows as a PostSync hook Job
+    asserts:
+      - documentIndex: 0
+        isKind:
+          of: Job
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-fileflows-seed-flows
+      - documentIndex: 0
+        equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+
+  - it: renders no library-integrity CronJob by default (disabled)
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: renders library-integrity as a CronJob when enabled
+    set:
+      jobs:
+        library-integrity:
+          enabled: true
+    asserts:
+      - documentIndex: 0
+        isKind:
+          of: CronJob
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-fileflows-library-integrity

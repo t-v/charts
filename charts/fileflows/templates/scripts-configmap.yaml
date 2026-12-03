@@ -1,0 +1,26 @@
+{{/*
+Helper scripts run by the jobs in values.yaml, shipped from git.
+
+Kept separate from the flows ConfigMap on purpose. That one is pushed into the
+FileFlows database by seed-flows and is only meaningful to FileFlows; this one
+is mounted straight into a job container and never touches the application.
+
+Interpreted source lives here rather than inline in jobs.<name>.script because
+common.jobs indents the whole script block uniformly. Shell tolerates that;
+Python does not - the first line arrives unindented and the rest do not, which
+is an immediate IndentationError. See the note in charts/common/templates/_jobs.tpl.
+*/}}
+{{- $scripts := .Files.Glob "files/*.py" }}
+{{- if $scripts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-scripts
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := $scripts }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,336 @@
+{
+  "Uid": "51140000-0000-4b0a-9e5e-511400000002",
+  "Name": "SIN - Validate + Fix Audio + HEVC",
+  "Enabled": false,
+  "Type": 0,
+  "ReadOnly": false,
+  "Default": false,
+  "Description": "Everything the audio flow does, plus re-encodes video to HEVC for the Shield (hardware HEVC decode; it has no AV1 decoder). EXPENSIVE - there is no GPU here, so point this at a new-files-only library, never the 29 TB back-catalogue.",
+  "Icon": "fas fa-film:#ff7043",
+  "Properties": {
+    "Fields": [],
+    "Variables": {}
+  },
+  "Parts": [
+    {
+      "Uid": "5114e200-5114-4b0a-9e5e-5114e200c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.VideoFile",
+      "xPos": 230,
+      "yPos": 40,
+      "Label": "Video File",
+      "Inputs": 0,
+      "Outputs": 1,
+      "Type": 0,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e201-5114-4b0a-9e5e-5114e201c0de"
+        }
+      ]
+    },
+    {
+      "Uid": "5114e201-5114-4b0a-9e5e-5114e201c0de",
+      "Name": "Health check (full decode)",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.Function",
+      "xPos": 230,
+      "yPos": 150,
+      "Label": "Function",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 2,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e202-5114-4b0a-9e5e-5114e202c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114bb02-5114-4b0a-9e5e-5114bb02c0de"
+        }
+      ],
+      "Model": {
+        "Outputs": 2,
+        "Code": "// Health check - a real decode pass, not a metadata peek.\n//\n// This exists because corrupt files were only being discovered at watch time.\n// An ffprobe/metadata check does NOT catch a truncated download or a bad block\n// mid-file: the header parses and the container looks fine. Only decoding\n// every frame finds it. -f null - decodes and discards, so there is no encode\n// cost, but it does read the whole file.\n//\n// \u26a0\ufe0f Only APIs that FileFlows' own shipped flows use are called here:\n// Flow.GetToolPath, Flow.Execute({command, argumentList}), process.exitCode /\n// .standardError, Logger.ILog / Logger.WLog. Logger.ELog is NOT used by any\n// built-in flow, so it is avoided rather than assumed to exist - a throw in\n// this node would fail every file.\n\n// The working-file variable is resolved defensively for the same reason.\nvar file = null;\ntry { if (Variables.file && Variables.file.FullName) file = Variables.file.FullName; } catch (e) { }\nif (!file) { try { file = Variables['file.FullName']; } catch (e) { } }\nif (!file) { try { file = Flow.WorkingFile; } catch (e) { } }\n\nif (!file) {\n    // FAIL OPEN. A check that cannot run must not condemn a good file - that\n    // would quarantine the entire library. Loud log, healthy verdict.\n    Logger.WLog('Health check SKIPPED: could not resolve the working file path');\n    return 1;\n}\n\nvar ffmpeg = Flow.GetToolPath('ffmpeg');\nif (!ffmpeg) {\n    Logger.WLog('Health check SKIPPED: ffmpeg not found');\n    return 1;\n}\n\nLogger.ILog('Health check: decoding ' + file);\nvar process = Flow.Execute({\n    command: ffmpeg,\n    argumentList: ['-v', 'error', '-i', file, '-f', 'null', '-']\n});\n\nif (process.exitCode !== 0) {\n    Logger.WLog('UNHEALTHY: ffmpeg exited ' + process.exitCode);\n    if (process.standardError) Logger.WLog(process.standardError);\n    return 2;\n}\n// ffmpeg reports decode errors on stderr while still exiting 0, so the exit\n// code alone is not enough - an empty stderr at -v error is the real pass.\nif (process.standardError && process.standardError.trim().length > 0) {\n    Logger.WLog('UNHEALTHY: decode errors found');\n    Logger.WLog(process.standardError);\n    return 2;\n}\nLogger.ILog('Health check passed - full decode, no errors');\nreturn 1;\n"
+      }
+    },
+    {
+      "Uid": "5114e202-5114-4b0a-9e5e-5114e202c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderStart",
+      "xPos": 230,
+      "yPos": 260,
+      "Label": "FFMPEG Builder: Start",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 4,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e203-5114-4b0a-9e5e-5114e203c0de"
+        }
+      ],
+      "Model": {}
+    },
+    {
+      "Uid": "5114e203-5114-4b0a-9e5e-5114e203c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderRemuxToMkv",
+      "xPos": 230,
+      "yPos": 370,
+      "Label": "FFMPEG Builder: Remux to MKV",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 6,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e204-5114-4b0a-9e5e-5114e204c0de"
+        }
+      ]
+    },
+    {
+      "Uid": "5114e204-5114-4b0a-9e5e-5114e204c0de",
+      "Name": "DTS/other -> AC3, source layout kept",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderAudioConvert",
+      "xPos": 230,
+      "yPos": 480,
+      "Label": "FFMPEG Builder: Audio Convert",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 6,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114ee02-5114-4b0a-9e5e-5114ee02c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114ee02-5114-4b0a-9e5e-5114ee02c0de"
+        }
+      ],
+      "Model": {
+        "Codec": "ac3",
+        "PcmFormat": "pcm_s16le",
+        "Channels": 0,
+        "Bitrate": 0,
+        "BitratePerChannel": false,
+        "SampleRate": 0,
+        "CustomTrackSelection": false,
+        "TrackSelectionOptions": []
+      }
+    },
+    {
+      "Uid": "5114e205-5114-4b0a-9e5e-5114e205c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderSetTrackTitles",
+      "xPos": 230,
+      "yPos": 700,
+      "Label": "FFMPEG Builder: Set Track Titles",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 6,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e206-5114-4b0a-9e5e-5114e206c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114e206-5114-4b0a-9e5e-5114e206c0de"
+        }
+      ],
+      "Model": {
+        "StreamType": "Both",
+        "Format": "lang / codec / channels",
+        "Separator": " / ",
+        "CommentaryFormat": "Commentary"
+      }
+    },
+    {
+      "Uid": "5114e206-5114-4b0a-9e5e-5114e206c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderExecutor",
+      "xPos": 230,
+      "yPos": 810,
+      "Label": "FFMPEG Builder: Executor",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 5,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e207-5114-4b0a-9e5e-5114e207c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114aa02-5114-4b0a-9e5e-5114aa02c0de"
+        }
+      ],
+      "Model": {
+        "HardwareDecoding": "auto",
+        "Strictness": "experimental",
+        "KeepModel": false,
+        "RefreshMetadata": true
+      }
+    },
+    {
+      "Uid": "5114e207-5114-4b0a-9e5e-5114e207c0de",
+      "Name": "",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.File.ReplaceOriginal",
+      "xPos": 230,
+      "yPos": 920,
+      "Label": "Replace Original",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 2,
+      "Model": {
+        "PreserverOriginalDates": true
+      }
+    },
+    {
+      "Uid": "5114e208-5114-4b0a-9e5e-5114e208c0de",
+      "Name": "Corrupt / failed",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.FailFlow",
+      "xPos": 560,
+      "yPos": 150,
+      "Label": "Fail Flow",
+      "Inputs": 1,
+      "Outputs": 0,
+      "Type": 3,
+      "Model": {
+        "Reason": "Health check or encode failed - file left untouched",
+        "Name": "",
+        "Color": ""
+      }
+    },
+    {
+      "Uid": "5114e209-5114-4b0a-9e5e-5114e209c0de",
+      "Name": "HEVC (free encoder)",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.VideoNodes.FfmpegBuilderNodes.FfmpegBuilderVideoEncodeSimple",
+      "xPos": 230,
+      "yPos": 590,
+      "Label": "FFMPEG Builder: Video Encode",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 6,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e205-5114-4b0a-9e5e-5114e205c0de"
+        }
+      ],
+      "Model": {
+        "Codec": "h265",
+        "Encoder": "CPU",
+        "Quality": 6,
+        "Speed": 2,
+        "Color": ""
+      }
+    },
+    {
+      "Uid": "5114aa02-5114-4b0a-9e5e-5114aa02c0de",
+      "Name": "Tell me before movie night",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.Apprise.Communication.Apprise",
+      "xPos": 560,
+      "yPos": 40,
+      "Label": "Apprise",
+      "Inputs": 1,
+      "Outputs": 1,
+      "Type": 8,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e208-5114-4b0a-9e5e-5114e208c0de"
+        }
+      ],
+      "Model": {
+        "Message": "FileFlows: '{file.Orig.FileName}' FAILED health check or encode - left untouched",
+        "Tag": [
+          "push-media"
+        ],
+        "MessageType": "warning"
+      }
+    },
+    {
+      "Uid": "5114bb02-5114-4b0a-9e5e-5114bb02c0de",
+      "Name": "Repair or remove",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.Function",
+      "xPos": 560,
+      "yPos": 170,
+      "Label": "Function",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 2,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e202-5114-4b0a-9e5e-5114e202c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114e208-5114-4b0a-9e5e-5114e208c0de"
+        }
+      ],
+      "Model": {
+        "Outputs": 2,
+        "Code": "// Repair-or-remove. Only reached when the health check has already failed.\n//\n// Policy, as asked for: if the file can be recovered WITHOUT losing content,\n// keep it and carry on; otherwise delete it rather than let it occupy space\n// and disappoint someone later.\n//\n// \"Without losing content\" is decided by DURATION, not by whether ffmpeg stops\n// complaining. Measured on a deliberately truncated file: ffprobe still\n// reports the container's claimed 150s because the header is intact, a\n// stream-copy remux produces a file that is perfectly CLEAN, and that clean\n// file is 78s long. Trusting \"no errors after remux\" would therefore keep half\n// a movie and call it repaired - the exact failure this is meant to prevent.\nvar file = null;\ntry { if (Variables.file && Variables.file.FullName) file = Variables.file.FullName; } catch (e) { }\nif (!file) { try { file = Variables['file.FullName']; } catch (e) { } }\nif (!file) { try { file = Flow.WorkingFile; } catch (e) { } }\nif (!file) {\n    Logger.WLog('Repair: cannot resolve the file path - leaving the file alone');\n    return 2;\n}\n\nvar ffmpeg = Flow.GetToolPath('ffmpeg');\nvar ffprobe = Flow.GetToolPath('ffprobe');\nif (!ffmpeg) { Logger.WLog('Repair: ffmpeg not found - leaving the file alone'); return 2; }\n\nfunction duration(p) {\n    if (!ffprobe) return -1;\n    var r = Flow.Execute({ command: ffprobe, argumentList: ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p] });\n    if (r.exitCode !== 0 || !r.standardOutput) return -1;\n    var d = parseFloat(String(r.standardOutput).trim());\n    return (d && d > 0) ? d : -1;\n}\n\n\n// Notify directly with curl rather than through the Apprise plugin element.\n// The plugin needs a ServerUrl set in the UI that could not be read back to\n// confirm, and in testing its node reported a send failure. curl is present at\n// /usr/bin/curl in this image and was verified reaching apprise with HTTP 200,\n// so this path is provable. push-media is a live tag (most mx-* were retired\n// and now 424 silently).\nfunction notify(title, body) {\n    try {\n        var r = Flow.Execute({\n            command: '/usr/bin/curl',\n            argumentList: ['-s', '-m', '15', '-X', 'POST',\n                '-F', 'tag=push-media',\n                '-F', 'title=' + title,\n                '-F', 'body=' + body,\n                'http://apprise.example.com:8000/notify/example']\n        });\n        if (r.exitCode !== 0) Logger.WLog('Notification failed (curl exit ' + r.exitCode + ')');\n    } catch (e) {\n        Logger.WLog('Notification failed: ' + e);\n    }\n}\n\nfunction removeFile(reason) {\n    Logger.WLog('REMOVING (' + reason + '): ' + file);\n    try {\n        System.IO.File.Delete(file);\n        Logger.WLog('Deleted: ' + file);\n        notify('FileFlows: corrupt file deleted', file + ' -- ' + reason);\n    } catch (e) {\n        Logger.WLog('Delete FAILED, file left in place: ' + e);\n    }\n}\n\nvar claimed = duration(file);\nvar repaired = Flow.TempPath + '/repair-attempt.mkv';\n\nLogger.ILog('Attempting lossless stream-copy repair of ' + file);\nvar remux = Flow.Execute({\n    command: ffmpeg,\n    argumentList: ['-v', 'error', '-err_detect', 'ignore_err', '-i', file, '-c', 'copy', '-y', repaired]\n});\n\nvar exists = false;\ntry { exists = System.IO.File.Exists(repaired); } catch (e) { }\nif (remux.exitCode !== 0 || !exists) {\n    removeFile('unrepairable - remux failed');\n    return 2;\n}\n\nvar recheck = Flow.Execute({ command: ffmpeg, argumentList: ['-v', 'error', '-i', repaired, '-f', 'null', '-'] });\nif (recheck.exitCode !== 0 || (recheck.standardError && recheck.standardError.trim().length > 0)) {\n    removeFile('still corrupt after remux');\n    return 2;\n}\n\nvar fixedDur = duration(repaired);\nif (claimed > 0 && fixedDur > 0 && fixedDur < claimed * 0.99) {\n    removeFile('content lost - ' + Math.round(fixedDur) + 's recovered of ' + Math.round(claimed) + 's');\n    return 2;\n}\n\nLogger.ILog('Repaired with no measurable content loss (' + Math.round(fixedDur) + 's) - continuing');\nFlow.SetWorkingFile(repaired);\nreturn 1;\n"
+      }
+    },
+    {
+      "Uid": "5114ee02-5114-4b0a-9e5e-5114ee02c0de",
+      "Name": "Needs re-encoding?",
+      "ReadOnly": false,
+      "FlowElementUid": "FileFlows.BasicNodes.Functions.Function",
+      "xPos": 230,
+      "yPos": 560,
+      "Label": "Function",
+      "Inputs": 1,
+      "Outputs": 2,
+      "Type": 2,
+      "OutputConnections": [
+        {
+          "Input": 1,
+          "Output": 1,
+          "InputNode": "5114e209-5114-4b0a-9e5e-5114e209c0de"
+        },
+        {
+          "Input": 1,
+          "Output": 2,
+          "InputNode": "5114e205-5114-4b0a-9e5e-5114e205c0de"
+        }
+      ],
+      "Model": {
+        "Outputs": 2,
+        "Code": "// Which files actually need re-encoding, now that the size guard is gone.\n//\n// FfmpegBuilderVideoEncodeOptimized - which skips already-matching codecs and\n// discards an encode that is not smaller - REQUIRES A PAID LICENCE. Proven at\n// runtime: \"The flow element FfmpegBuilderVideoEncodeOptimized requires a paid\n// licence\", and the flow failed. This cluster runs the free build (docs/SSO.md\n// notes its OIDC is licence-gated too), so the free\n// FfmpegBuilderVideoEncodeSimple is used instead - and that has NO skip and NO\n// size guard. It encodes whatever it is handed.\n//\n// \u26a0\ufe0f The codec is read with ffprobe, NOT from Variables.VideoCodec. That\n// variable is empty at this point in the flow - measured, it logged\n// \"(unknown)\" on a file ffprobe happily reports as hevc - so trusting it meant\n// every file took the \"leave it alone\" branch and nothing would ever have been\n// re-encoded.\nvar file = null;\ntry { if (Variables.file && Variables.file.FullName) file = Variables.file.FullName; } catch (e) { }\nif (!file) { try { file = Variables['file.FullName']; } catch (e) { } }\nif (!file) { try { file = Flow.WorkingFile; } catch (e) { } }\n\nvar codec = '';\nvar ffprobe = Flow.GetToolPath('ffprobe');\nif (file && ffprobe) {\n    var r = Flow.Execute({\n        command: ffprobe,\n        argumentList: ['-v', 'error', '-select_streams', 'v:0',\n                       '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file]\n    });\n    if (r.exitCode === 0 && r.standardOutput)\n        codec = String(r.standardOutput).trim().toLowerCase();\n}\nLogger.ILog('Video codec detected: ' + (codec || '(unknown)'));\n\nif (!codec) {\n    // Fail safe: an unknown codec must not trigger a blind re-encode.\n    Logger.WLog('Codec unknown - leaving the video stream alone');\n    return 2;\n}\n// Space-saving flow: anything not already HEVC gets converted.\nif (codec === 'hevc' || codec === 'h265') {\n    Logger.ILog('Already HEVC - video left untouched');\n    return 2;\n}\nLogger.ILog('Re-encoding to HEVC for space');\nreturn 1;\n"
+      }
+    }
+  ]
+}

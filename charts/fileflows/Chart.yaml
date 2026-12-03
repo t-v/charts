@@ -1,0 +1,49 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: fileflows
+description: Rule-based media processing and transcoding, with a shipped health-check-and-remux flow
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "stable"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - fileflows
+  - transcoding
+  - media-processing
+  - ffmpeg
+
+home: https://fileflows.com/
+sources:
+  - https://github.com/revenz/FileFlows
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/fileflows/icon.png
+
+# No annotations at all: FileFlows is proprietary/EULA-licensed
+# (fileflows.com/pricing) with free usage tiers rather than an OSI/SPDX
+# license, so there is no accurate artifacthub.io/license value to put here -
+# and it is a media transcoding/processing tool, not messaging or streaming
+# media playback, so none of Artifact Hub's fixed category list
+# ("streaming-messaging" is message queues/event streaming, not this) fits
+# either.
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

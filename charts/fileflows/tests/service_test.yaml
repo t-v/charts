@@ -1,0 +1,11 @@
+suite: fileflows service
+templates:
+  - templates/service.yaml
+tests:
+  - it: renders the main Service on port 5000
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: spec.ports[0].port
+          value: 5000
