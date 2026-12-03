@@ -1,0 +1,530 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for gokapi.
+# This is a YAML-formatted file.
+#
+# Gokapi - self-hosted file sharing with expiring download links (a
+# Firefox Send alternative). Upstream: https://github.com/Forceu/Gokapi,
+# docs: https://gokapi.readthedocs.io
+#
+# -- ACCESS MODEL - read before putting an auth proxy in front of this
+# route.
+#
+#   PUBLIC (by design)   /d, /dh/, /downloadFile, /h/, /hotlink/,
+#                        /publicUpload, /api/ (Gokapi checks API keys /
+#                        file-request tokens itself), /main.wasm, /e2e.wasm,
+#                        /index, static assets
+#   GOKAPI-ENFORCED      /admin, /apiKeys, /users, /logs, /filerequests,
+#                        /uploadChunk, /uploadStatus, /auth/token,
+#                        /e2eSetup, /downloadPresigned, /changePassword -
+#                        every one of these is wrapped in requireLogin() in
+#                        internal/webserver/Webserver.go
+#
+# So the whole host should generally be ONE plain route with NO external
+# auth proxy in front of it: anonymous recipients must be able to open
+# share links, enter download passwords, follow hotlinks and answer file
+# requests, and an auth proxy in front of the whole host would redirect
+# every one of those to a login page.
+#
+# ⚠️ NO SETUP WIZARD, AND THAT IS A SECURITY PROPERTY. Gokapi with no
+# config.json starts an UNAUTHENTICATED /setup page (basicAuth is skipped
+# when isInitialSetup is true). On a public hostname the first stranger to
+# load it would own the instance. config.json is therefore rendered from
+# the chart's own ConfigMap on every start (see configMaps.config below),
+# and the super-admin is created by the bootstrap-admin init container - so
+# /setup never runs.
+
+# -- The Gokapi image. See https://hub.docker.com/r/f0rc3/gokapi.
+image:
+  repository: mirror.gcr.io/f0rc3/gokapi
+  pullPolicy: IfNotPresent
+  tag: ""
+
+replicaCount: 1
+# One SQLite database on a ReadWriteOnce volume. A rolling update would
+# briefly need two pods to mount it, and the second would never start.
+strategyType: Recreate
+
+podAnnotations:
+  # Rolls the pod when config.json changes. It is rendered by an init
+  # container, so without this a config-only edit syncs and changes
+  # nothing.
+  checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
+  # ⚠️ BUMP THIS BY HAND WHENEVER the OIDC client-secret Secret is
+  # re-sealed/rotated. The init container reads the client secret through
+  # a secretKeyRef, which is resolved once at container start - a rotated
+  # secret is otherwise not picked up until the pod happens to restart for
+  # an unrelated reason.
+  sin.ipv64.de/credential-generation: "1"
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 53842
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a
+# consuming GitOps repo supplies a real hostname through its own values
+# override.
+#
+# config.json's ServerUrl (below) must end in "/" - Gokapi appends
+# "oauth-callback" to it to form the OIDC redirect_uri - and every
+# generated share link is built from it, so it can only ever name ONE
+# host, matching whatever single hostname is configured here.
+ingress:
+  enabled: false
+  hosts: []
+  # ⚠️ 0s DISABLES Envoy's INVISIBLE 15s route timeout, required for two
+  # independent reasons: uploads are large chunks POSTed to /uploadChunk
+  # and /api/chunk/add, which on a slow uplink can take far longer than
+  # 15s and would be cut off mid-body, failing the whole upload; and
+  # /uploadStatus is a Server-Sent Events stream that stays open for the
+  # lifetime of the admin tab. A consuming GitOps repo on a different
+  # Gateway API implementation should check whether its own gateway
+  # imposes a similar invisible request timeout.
+
+# "/" is served by Gokapi's embedded static file handler and needs no
+# auth, so it keeps answering 200 regardless of login state.
+#
+# ⚠️ Gokapi calls the OIDC discovery endpoint on startup and log.Fatal()s
+# if it cannot reach it, so if the identity provider is down the pod
+# crashloops until it is back. That is upstream behaviour; the
+# startupProbe only covers the normal start.
+startupProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 3
+  timeoutSeconds: 2
+  failureThreshold: 30
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# -- /app/data holds EVERYTHING stateful: the SQLite database (users, API
+# keys, file metadata, file requests, sessions), the uploaded files
+# themselves, in-flight chunk temp files (Gokapi sets TMPDIR to the data
+# dir in Docker), log.txt, and the two files the init containers keep
+# (.gokapi-salts and the bootstrap marker). The database and the files
+# are only meaningful together - links in one point at blobs in the
+# other - so they share one volume rather than being split.
+#
+# ⚠️ Use block storage (Longhorn or similar), NOT NFS: SQLite over NFS is
+# a well-documented source of corruption, since NFS does not provide the
+# POSIX file locking SQLite's journal mode depends on.
+#
+# Size this relative to `MaxFileSizeMB` in configMaps.config below: an
+# upload in flight needs its chunks plus the assembled file, so leave
+# room for at least one maximum-size upload alongside the rest of the
+# working set.
+#
+# Disabled by default - a consuming GitOps repo should enable this
+# through its own values override.
+persistence:
+  data:
+    enabled: false
+    accessModes: ['ReadWriteOnce']
+    mountPath: "/app/data"
+
+# -- THE CONFIGURATION, AS CODE.
+#
+# This is the whole of Gokapi's config.json. Gokapi has no environment
+# variables for any OAuth setting (internal/environment/Environment.go
+# reads none), so the file is the only declarative surface. The
+# `render-config` init container below copies it into /app/config and
+# substitutes three placeholders:
+#
+#   __OAUTH_CLIENT_SECRET__  from a Secret (see the env entry below)
+#   __SALT_ADMIN__           generated once, kept in /app/data/.gokapi-salts
+#   __SALT_FILES__           generated once, kept in /app/data/.gokapi-salts
+#
+# Field-by-field notes (JSON cannot carry comments) - this file ships
+# with example.com placeholders; a consuming GitOps repo replaces every
+# field through its own values override, but the REASONING for each
+# field's shape does not change between deployments even though the
+# concrete values (hostnames, identity provider, usernames) do:
+#
+#   Authentication.Method 1          OAuth2 / OpenID Connect.
+#   Authentication.Username          ⚠️ the SUPER-ADMIN. In OIDC mode
+#                                    Gokapi names users by their EMAIL
+#                                    claim, so this must equal the
+#                                    super-admin's real email address
+#                                    exactly, or they log in as a
+#                                    brand-new ordinary user while the
+#                                    real super-admin account sits
+#                                    unreachable.
+#   OauthProvider                    ⚠️ NO trailing slash. go-oidc
+#                                    compares it byte-for-byte with the
+#                                    discovery `issuer`. A provider with
+#                                    no fixed issuer (one that answers
+#                                    with the request host) needs this to
+#                                    match that host's own canonical form
+#                                    exactly.
+#   OAuthClientId / OAuthClientSecret the registered OIDC client.
+#   OauthGroupScope "groups"         Gokapi uses this string as BOTH the
+#                                    scope it requests and the claim it
+#                                    reads, from /userinfo
+#                                    (provider.UserInfo in oauth/Oauth.go)
+#                                    - the identity provider must serve
+#                                    the groups claim from THAT endpoint,
+#                                    not only in the ID token.
+#   OAuthGroups                     The group(s) allowed to log in at
+#                                    all. Only Authentication.Username is
+#                                    super-admin - everyone else in these
+#                                    groups gets an ordinary account (own
+#                                    uploads, shares, file requests; no
+#                                    API menu, see env below).
+#   OAuthRecheckInterval 12          HOURS. After this the session
+#                                    expires and Gokapi silently re-runs
+#                                    the OIDC flow with prompt=none; while
+#                                    the identity provider's own session
+#                                    is alive this is invisible. Without
+#                                    one, a v2.2.4-era Gokapi retries with
+#                                    prompt=consent (oauth/Oauth.go
+#                                    isLoginRequired), so a fresh login
+#                                    shows a consent screen once.
+#   OnlyRegisteredUsers false        A member of an allowed OAuthGroups
+#                                    entry logging in for the first time
+#                                    gets an ordinary (non-admin) Gokapi
+#                                    account. The OAuthGroups gate above
+#                                    already limits who that can be.
+#   Port ":53842"                   bind ALL interfaces.
+#                                    "127.0.0.1:53842" is the setup
+#                                    wizard's "bind to localhost" option
+#                                    and would be unreachable from the
+#                                    Service.
+#   ServerUrl                       every share link is built from this.
+#                                    Must end in "/" - Gokapi appends
+#                                    "oauth-callback" to it to form the
+#                                    OIDC redirect_uri.
+#   RedirectUrl                     where a bare visit to the host is
+#                                    sent.
+#   DatabaseUrl                     absolute path, on the data PVC.
+#   ConfigVersion 22                CurrentConfigVersion as of v2.2.4
+#                                    (verified by running that image). A
+#                                    newer image upgrades it in memory and
+#                                    rewrites config.json in the
+#                                    (writable) emptyDir; the next start
+#                                    re-renders from this ConfigMap and
+#                                    the upgrade simply runs again. If a
+#                                    future release raises
+#                                    minConfigVersion past what is set
+#                                    here, the pod fails loudly with
+#                                    "Please update to version X" - bump
+#                                    this then.
+#   MaxFileSizeMB 20480              20 GiB per file - size the `data`
+#                                    persistent volume above accordingly.
+#   ChunkSize 45 / MaxMemory 50      upstream defaults.
+#   MaxParallelUploads 4             upstream default when unset. HTTP/2
+#                                    has no six-connection-per-origin
+#                                    limit the way HTTP/1.1 does, so this
+#                                    matters less behind a gateway that
+#                                    speaks HTTP/2 to browsers.
+#   Encryption.Level 0               none. Enabling it later is a one-way
+#                                    door (keys live in the DB) - do it
+#                                    deliberately.
+#   SaveIp true                     log the downloader's IP. This is
+#                                    personal data under GDPR if
+#                                    strangers download - turn it off if
+#                                    that matters for a given deployment.
+#   IncludeFilename true            /d/<id>/<name> links instead of
+#                                    /d?id=<id>. Gokapi ignores the name
+#                                    part when serving.
+#
+# ⚠️ Edits here reach the pod on the next sync (checksum/config rolls
+# it), and they OVERWRITE anything changed through Gokapi's own
+# `--reconfigure` wizard. Treat this file as authoritative; do not
+# reconfigure in-pod.
+configMaps:
+  config:
+    data:
+      config.json: |
+        {
+          "Authentication": {
+            "Method": 1,
+            "SaltAdmin": "__SALT_ADMIN__",
+            "SaltFiles": "__SALT_FILES__",
+            "Username": "admin@example.com",
+            "HeaderKey": "",
+            "OauthProvider": "https://auth.example.com",
+            "OAuthClientId": "gokapi",
+            "OAuthClientSecret": "__OAUTH_CLIENT_SECRET__",
+            "OauthGroupScope": "groups",
+            "OAuthRecheckInterval": 12,
+            "OAuthGroups": ["admins", "users"],
+            "OnlyRegisteredUsers": false
+          },
+          "Port": ":53842",
+          "ServerUrl": "https://gokapi.example.com/",
+          "RedirectUrl": "https://gokapi.example.com/admin",
+          "PublicName": "Gokapi",
+          "DataDir": "/app/data",
+          "DatabaseUrl": "sqlite:///app/data/gokapi.sqlite",
+          "ConfigVersion": 22,
+          "MaxFileSizeMB": 20480,
+          "MaxMemory": 50,
+          "ChunkSize": 45,
+          "MaxParallelUploads": 4,
+          "Encryption": {
+            "Level": 0,
+            "Cipher": null,
+            "Salt": "",
+            "Checksum": "",
+            "ChecksumSalt": ""
+          },
+          "UseSsl": false,
+          "PicturesAlwaysLocal": false,
+          "SaveIp": true,
+          "IncludeFilename": true
+        }
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumes:
+  - name: config-src
+    configMap:
+      name: '{{ include "common.fullname" . }}-config'
+  # config.json is REGENERATED on every start, so it is not state and
+  # does not need a PVC. It must still be WRITABLE: Gokapi rewrites it on
+  # a config-version upgrade and when --deployment-password runs, and
+  # os.Exit(1)s if it cannot.
+  - name: config
+    emptyDir:
+      sizeLimit: 1Mi
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+volumeMounts:
+  - name: config
+    mountPath: /app/config
+
+# Both init containers use the app image itself: it is Alpine with
+# busybox (sh, sed, tr, head), which is all they need, and it is already
+# tracked by an image updater - no extra image to rot.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  # 1. Render config.json from the ConfigMap plus the OIDC client secret.
+  #
+  # The ConfigMap stays readable in plain git/kubectl get; the secret
+  # only ever exists inside the pod.
+  - name: render-config
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    imagePullPolicy: IfNotPresent
+    command: ["/bin/sh", "-c"]
+    args:
+      - |
+        set -eu
+        umask 077
+        # The secret is pasted into JSON and into a sed replacement, so
+        # restrict it to characters that are inert in both.
+        case "$OAUTH_CLIENT_SECRET" in
+          ''|*[!A-Za-z0-9._~-]*)
+            echo "render-config: the OAuth client secret is empty or contains characters outside [A-Za-z0-9._~-]" >&2
+            exit 1 ;;
+        esac
+        # Salts are generated ONCE and then kept with the data they
+        # belong to. Gokapi otherwise invents new random ones on every
+        # start (and warns).
+        salts=/app/data/.gokapi-salts
+        if [ ! -s "$salts" ]; then
+          a=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 30)
+          f=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 30)
+          printf 'SALT_ADMIN=%s\nSALT_FILES=%s\n' "$a" "$f" > "$salts"
+          echo "render-config: generated $salts"
+        fi
+        # Read with sed rather than sourcing: the file is on a volume,
+        # not in git.
+        SALT_ADMIN=$(sed -n 's/^SALT_ADMIN=\([A-Za-z0-9]*\)$/\1/p' "$salts")
+        SALT_FILES=$(sed -n 's/^SALT_FILES=\([A-Za-z0-9]*\)$/\1/p' "$salts")
+        [ ${#SALT_ADMIN} -ge 20 ] && [ ${#SALT_FILES} -ge 20 ] || {
+          echo "render-config: $salts is malformed; delete it to regenerate" >&2; exit 1; }
+        sed -e "s|__OAUTH_CLIENT_SECRET__|$OAUTH_CLIENT_SECRET|" \
+            -e "s|__SALT_ADMIN__|$SALT_ADMIN|" \
+            -e "s|__SALT_FILES__|$SALT_FILES|" \
+            /config-src/config.json > /app/config/config.json
+        if grep -q '__[A-Z_]*__' /app/config/config.json; then
+          echo "render-config: unreplaced placeholder left in config.json" >&2; exit 1
+        fi
+        echo "render-config: wrote /app/config/config.json"
+    env:
+      - name: OAUTH_CLIENT_SECRET
+        value: ""
+    volumeMounts:
+      - name: config-src
+        mountPath: /config-src
+        readOnly: true
+      - name: config
+        mountPath: /app/config
+      - name: data
+        mountPath: /app/data
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+  # 2. Create the super-admin on a fresh volume - ONCE.
+  #
+  # A config.json alone is not enough: main() calls checkIfUserExists()
+  # and exits "No user found in database. Please run setup first or
+  # create user with --deployment-password" when the database is empty.
+  # --deployment-password is upstream's documented non-interactive path
+  # (docs: Automatic Deployment): it connects the database, creates the
+  # super-admin named by Authentication.Username, and exits 0.
+  #
+  # The password it sets is never usable - in OIDC mode /login redirects
+  # straight to /oauth-login - so a throwaway random value is correct,
+  # and it is not logged or stored anywhere.
+  #
+  # Guarded by a marker on the PVC rather than run every start, because
+  # each run also deletes the super-admin's sessions (a forced logout on
+  # every restart). Deleting the marker is the documented way to re-run
+  # it, e.g. after changing Authentication.Username - it renames the
+  # existing super-admin.
+  - name: bootstrap-admin
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    imagePullPolicy: IfNotPresent
+    command: ["/bin/sh", "-c"]
+    args:
+      - |
+        set -eu
+        marker=/app/data/.gokapi-superadmin-bootstrapped
+        if [ -f "$marker" ]; then
+          echo "bootstrap-admin: already done ($marker exists)"
+          exit 0
+        fi
+        pw=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48)
+        /app/gokapi --deployment-password "$pw"
+        touch "$marker"
+        echo "bootstrap-admin: super-admin created"
+    env:
+      - name: GOKAPI_CONFIG_DIR
+        value: "/app/config"
+      - name: GOKAPI_DATA_DIR
+        value: "/app/data"
+    volumeMounts:
+      - name: config
+        mountPath: /app/config
+      - name: data
+        mountPath: /app/data
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 256Mi
+
+# The image starts as root by default but needs no root at all: it only
+# writes /app/data and /app/config, and upstream's own migration guide
+# runs it under `docker --user`. Its DOCKER_NONROOT su-exec path is
+# deprecated and unused here. fsGroup makes the data volume and the
+# emptyDir writable.
+#
+# Service links must be off: if the Service is named `gokapi`, Kubernetes
+# would inject GOKAPI_PORT=tcp://<ip>:53842, which Gokapi parses as its
+# own port setting and refuses to start.
+enableServiceLinks: false
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  privileged: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+serviceAccount:
+  create: true
+  automount: false
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # Both directories are also in config.json; the env copies are what
+  # Gokapi's environment layer uses (TMPDIR defaults to the data dir, the
+  # config path is derived from GOKAPI_CONFIG_DIR). Keep the two in
+  # agreement.
+  - name: GOKAPI_CONFIG_DIR
+    value: "/app/config"
+  - name: GOKAPI_DATA_DIR
+    value: "/app/data"
+  - name: GOKAPI_LOG_STDOUT
+    value: "true"
+  # Non-admin users get no API menu and cannot create API keys; the
+  # super-admin still can. Not persistent - must stay set every start.
+  - name: GOKAPI_DISABLE_API_MENU
+    value: "true"
+  # Who may set X-Forwarded-For. Gokapi walks XFF from the RIGHT and
+  # stops at the first untrusted address (logging.GetIpAddress), so
+  # trusting the pod network is safe against a client-supplied XFF -
+  # scope this to the real cluster pod CIDR through a values override,
+  # not 0.0.0.0/0.
+  - name: GOKAPI_TRUSTED_PROXIES
+    value: "10.0.0.0/8"
+  # Gokapi otherwise auto-trusts "the Docker subnet", which it guesses as
+  # the first private non-loopback interface address - in a pod that is
+  # the node's slice of the pod network. Already covered by
+  # GOKAPI_TRUSTED_PROXIES above; turned off so the trust list is
+  # exactly what is set there.
+  - name: GOKAPI_DISABLE_DOCKER_TRUSTED_PROXY
+    value: "true"
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  # Uploads hold up to MaxMemory (configMaps.config, 50 MB) per chunk in
+  # RAM, times MaxParallelUploads per file, times concurrent uploaders.
+  # Larger chunks spill to temp files on the data volume instead.
+  limits:
+    memory: 1Gi
+
+autoscaling:
+  enabled: false

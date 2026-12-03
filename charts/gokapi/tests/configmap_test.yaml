@@ -1,0 +1,20 @@
+suite: gokapi configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders the config ConfigMap with OIDC method and placeholders
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-gokapi-config
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"Method":\s*1'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '__SALT_ADMIN__'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '__OAUTH_CLIENT_SECRET__'

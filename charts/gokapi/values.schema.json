@@ -1,0 +1,793 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "configMaps": {
+      "description": "THE CONFIGURATION, AS CODE.\n\nThis is the whole of Gokapi's config.json. Gokapi has no environment\nvariables for any OAuth setting (internal/environment/Environment.go\nreads none), so the file is the only declarative surface. The\n`render-config` init container below copies it into /app/config and\nsubstitutes three placeholders:\n\n  __OAUTH_CLIENT_SECRET__  from a Secret (see the env entry below)\n  __SALT_ADMIN__           generated once, kept in /app/data/.gokapi-salts\n  __SALT_FILES__           generated once, kept in /app/data/.gokapi-salts\n\nField-by-field notes (JSON cannot carry comments) - this file ships\nwith example.com placeholders; a consuming GitOps repo replaces every\nfield through its own values override, but the REASONING for each\nfield's shape does not change between deployments even though the\nconcrete values (hostnames, identity provider, usernames) do:\n\n  Authentication.Method 1          OAuth2 / OpenID Connect.\n  Authentication.Username          ⚠️ the SUPER-ADMIN. In OIDC mode\n                                   Gokapi names users by their EMAIL\n                                   claim, so this must equal the\n                                   super-admin's real email address\n                                   exactly, or they log in as a\n                                   brand-new ordinary user while the\n                                   real super-admin account sits\n                                   unreachable.\n  OauthProvider                    ⚠️ NO trailing slash. go-oidc\n                                   compares it byte-for-byte with the\n                                   discovery `issuer`. A provider with\n                                   no fixed issuer (one that answers\n                                   with the request host) needs this to\n                                   match that host's own canonical form\n                                   exactly.\n  OAuthClientId / OAuthClientSecret the registered OIDC client.\n  OauthGroupScope \"groups\"         Gokapi uses this string as BOTH the\n                                   scope it requests and the claim it\n                                   reads, from /userinfo\n                                   (provider.UserInfo in oauth/Oauth.go)\n                                   - the identity provider must serve\n                                   the groups claim from THAT endpoint,\n                                   not only in the ID token.\n  OAuthGroups                     The group(s) allowed to log in at\n                                   all. Only Authentication.Username is\n                                   super-admin - everyone else in these\n                                   groups gets an ordinary account (own\n                                   uploads, shares, file requests; no\n                                   API menu, see env below).\n  OAuthRecheckInterval 12          HOURS. After this the session\n                                   expires and Gokapi silently re-runs\n                                   the OIDC flow with prompt=none; while\n                                   the identity provider's own session\n                                   is alive this is invisible. Without\n                                   one, a v2.2.4-era Gokapi retries with\n                                   prompt=consent (oauth/Oauth.go\n                                   isLoginRequired), so a fresh login\n                                   shows a consent screen once.\n  OnlyRegisteredUsers false        A member of an allowed OAuthGroups\n                                   entry logging in for the first time\n                                   gets an ordinary (non-admin) Gokapi\n                                   account. The OAuthGroups gate above\n                                   already limits who that can be.\n  Port \":53842\"                   bind ALL interfaces.\n                                   \"127.0.0.1:53842\" is the setup\n                                   wizard's \"bind to localhost\" option\n                                   and would be unreachable from the\n                                   Service.\n  ServerUrl                       every share link is built from this.\n                                   Must end in \"/\" - Gokapi appends\n                                   \"oauth-callback\" to it to form the\n                                   OIDC redirect_uri.\n  RedirectUrl                     where a bare visit to the host is\n                                   sent.\n  DatabaseUrl                     absolute path, on the data PVC.\n  ConfigVersion 22                CurrentConfigVersion as of v2.2.4\n                                   (verified by running that image). A\n                                   newer image upgrades it in memory and\n                                   rewrites config.json in the\n                                   (writable) emptyDir; the next start\n                                   re-renders from this ConfigMap and\n                                   the upgrade simply runs again. If a\n                                   future release raises\n                                   minConfigVersion past what is set\n                                   here, the pod fails loudly with\n                                   \"Please update to version X\" - bump\n                                   this then.\n  MaxFileSizeMB 20480              20 GiB per file - size the `data`\n                                   persistent volume above accordingly.\n  ChunkSize 45 / MaxMemory 50      upstream defaults.\n  MaxParallelUploads 4             upstream default when unset. HTTP/2\n                                   has no six-connection-per-origin\n                                   limit the way HTTP/1.1 does, so this\n                                   matters less behind a gateway that\n                                   speaks HTTP/2 to browsers.\n  Encryption.Level 0               none. Enabling it later is a one-way\n                                   door (keys live in the DB) - do it\n                                   deliberately.\n  SaveIp true                     log the downloader's IP. This is\n                                   personal data under GDPR if\n                                   strangers download - turn it off if\n                                   that matters for a given deployment.\n  IncludeFilename true            /d/\u003cid\u003e/\u003cname\u003e links instead of\n                                   /d?id=\u003cid\u003e. Gokapi ignores the name\n                                   part when serving.\n\n⚠️ Edits here reach the pod on the next sync (checksum/config rolls\nit), and they OVERWRITE anything changed through Gokapi's own\n`--reconfigure` wizard. Treat this file as authoritative; do not\nreconfigure in-pod.",
+      "properties": {
+        "config": {
+          "properties": {
+            "data": {
+              "properties": {
+                "config.json": {
+                  "default": "{\n  \"Authentication\": {\n    \"Method\": 1,\n    \"SaltAdmin\": \"__SALT_ADMIN__\",\n    \"SaltFiles\": \"__SALT_FILES__\",\n    \"Username\": \"admin@example.com\",\n    \"HeaderKey\": \"\",\n    \"OauthProvider\": \"https://auth.example.com\",\n    \"OAuthClientId\": \"gokapi\",\n    \"OAuthClientSecret\": \"__OAUTH_CLIENT_SECRET__\",\n    \"OauthGroupScope\": \"groups\",\n    \"OAuthRecheckInterval\": 12,\n    \"OAuthGroups\": [\"admins\", \"users\"],\n    \"OnlyRegisteredUsers\": false\n  },\n  \"Port\": \":53842\",\n  \"ServerUrl\": \"https://gokapi.example.com/\",\n  \"RedirectUrl\": \"https://gokapi.example.com/admin\",\n  \"PublicName\": \"Gokapi\",\n  \"DataDir\": \"/app/data\",\n  \"DatabaseUrl\": \"sqlite:///app/data/gokapi.sqlite\",\n  \"ConfigVersion\": 22,\n  \"MaxFileSizeMB\": 20480,\n  \"MaxMemory\": 50,\n  \"ChunkSize\": 45,\n  \"MaxParallelUploads\": 4,\n  \"Encryption\": {\n    \"Level\": 0,\n    \"Cipher\": null,\n    \"Salt\": \"\",\n    \"Checksum\": \"\",\n    \"ChecksumSalt\": \"\"\n  },\n  \"UseSsl\": false,\n  \"PicturesAlwaysLocal\": false,\n  \"SaveIp\": true,\n  \"IncludeFilename\": true\n}\n",
+                  "title": "config.json",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "config.json"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "configMaps",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "The image starts as root by default but needs no root at all: it only\nwrites /app/data and /app/config, and upstream's own migration guide\nruns it under `docker --user`. Its DOCKER_NONROOT su-exec path is\ndeprecated and unused here. fsGroup makes the data volume and the\nemptyDir writable.\n\nService links must be off: if the Service is named `gokapi`, Kubernetes\nwould inject GOKAPI_PORT=tcp://\u003cip\u003e:53842, which Gokapi parses as its\nown port setting and refuses to start.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and `common.imageupdater` derive an ImageUpdater entry for each with\n`updateStrategy: digest` and a helm write-back target pointing at this exact\npath - so the resolved `\u003ctag\u003e\ntag and a bad image is revertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"              # the updater appends\n    # updateStrategy: digest    # default; overridable per entry\n    # alias: redis              # defaults to the key\n    # allowTags: \"regexp:^v7\\\\.\"\n    # ignoreTags: [\"latest\"]\n    # pullSecret: \"\"\n    # platforms: [\"linux/amd64\"]\n    # enabled: false            # keep the value, drop it from the CR\n```",
+      "required": [],
+      "title": "extraImages"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The Gokapi image. See https://hub.docker.com/r/f0rc3/gokapi.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "mirror.gcr.io/f0rc3/gokapi",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a\nconsuming GitOps repo supplies a real hostname through its own values\noverride.\n\nconfig.json's ServerUrl (below) must end in \"/\" - Gokapi appends\n\"oauth-callback\" to it to form the OIDC redirect_uri - and every\ngenerated share link is built from it, so it can only ever name ONE\nhost, matching whatever single hostname is configured here.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "initContainers": {
+      "description": "Both init containers use the app image itself: it is Alpine with\nbusybox (sh, sed, tr, head), which is all they need, and it is already\ntracked by an image updater - no extra image to rot.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "initContainers"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 20,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 3,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "/app/data holds EVERYTHING stateful: the SQLite database (users, API\nkeys, file metadata, file requests, sessions), the uploaded files\nthemselves, in-flight chunk temp files (Gokapi sets TMPDIR to the data\ndir in Docker), log.txt, and the two files the init containers keep\n(.gokapi-salts and the bootstrap marker). The database and the files\nare only meaningful together - links in one point at blobs in the\nother - so they share one volume rather than being split.\n\n⚠️ Use block storage (Longhorn or similar), NOT NFS: SQLite over NFS is\na well-documented source of corruption, since NFS does not provide the\nPOSIX file locking SQLite's journal mode depends on.\n\nSize this relative to `MaxFileSizeMB` in configMaps.config below: an\nupload in flight needs its chunks plus the assembled file, so leave\nroom for at least one maximum-size upload alongside the rest of the\nworking set.\n\nDisabled by default - a consuming GitOps repo should enable this\nthrough its own values override.",
+      "properties": {
+        "data": {
+          "properties": {
+            "accessModes": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "accessModes",
+              "type": "array"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/app/data",
+              "title": "mountPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "accessModes",
+            "mountPath"
+          ],
+          "title": "data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "properties": {
+        "checksum/config": {
+          "default": "{{ toYaml .Values.configMaps | sha256sum }}",
+          "description": "Rolls the pod when config.json changes. It is rendered by an init\ncontainer, so without this a config-only edit syncs and changes\nnothing.",
+          "title": "checksum/config",
+          "type": "string"
+        },
+        "sin.ipv64.de/credential-generation": {
+          "default": "1",
+          "description": "⚠️ BUMP THIS BY HAND WHENEVER the OIDC client-secret Secret is\nre-sealed/rotated. The init container reads the client secret through\na secretKeyRef, which is resolved once at container start - a rotated\nsecret is otherwise not picked up until the pod happens to restart for\nan unrelated reason.",
+          "title": "sin.ipv64.de/credential-generation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checksum/config",
+        "sin.ipv64.de/credential-generation"
+      ],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "properties": {
+        "fsGroup": {
+          "default": 1000,
+          "title": "fsGroup",
+          "type": "integer"
+        },
+        "fsGroupChangePolicy": {
+          "default": "OnRootMismatch",
+          "title": "fsGroupChangePolicy",
+          "type": "string"
+        },
+        "runAsGroup": {
+          "default": 1000,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsNonRoot": {
+          "default": true,
+          "title": "runAsNonRoot",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "default": 1000,
+          "title": "runAsUser",
+          "type": "integer"
+        },
+        "seccompProfile": {
+          "properties": {
+            "type": {
+              "default": "RuntimeDefault",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "seccompProfile",
+          "type": "object"
+        }
+      },
+      "required": [
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "fsGroup",
+        "fsGroupChangePolicy",
+        "seccompProfile"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 3,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "properties": {
+        "limits": {
+          "description": "Uploads hold up to MaxMemory (configMaps.config, 50 MB) per chunk in\nRAM, times MaxParallelUploads per file, times concurrent uploaders.\nLarger chunks spill to temp files on the data volume instead.",
+          "properties": {
+            "memory": {
+              "default": "1Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "50m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "64Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "default": false,
+          "title": "allowPrivilegeEscalation",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "properties": {
+            "drop": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "drop",
+              "type": "array"
+            }
+          },
+          "required": [
+            "drop"
+          ],
+          "title": "capabilities",
+          "type": "object"
+        },
+        "privileged": {
+          "default": false,
+          "title": "privileged",
+          "type": "boolean"
+        },
+        "readOnlyRootFilesystem": {
+          "default": true,
+          "title": "readOnlyRootFilesystem",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowPrivilegeEscalation",
+        "privileged",
+        "readOnlyRootFilesystem",
+        "capabilities"
+      ],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "\"/\" is served by Gokapi's embedded static file handler and needs no\nauth, so it keeps answering 200 regardless of login state.\n\n⚠️ Gokapi calls the OIDC discovery endpoint on startup and log.Fatal()s\nif it cannot reach it, so if the identity provider is down the pod\ncrashloops until it is back. That is upstream behaviour; the\nstartupProbe only covers the normal start.",
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 3,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 2,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "One SQLite database on a ReadWriteOnce volume. A rolling update would\nbriefly need two pods to mount it, and the second would never start.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumes"
+    }
+  },
+  "required": [
+    "image",
+    "replicaCount",
+    "strategyType",
+    "podAnnotations",
+    "services",
+    "ingress",
+    "startupProbe",
+    "livenessProbe",
+    "readinessProbe",
+    "persistence",
+    "configMaps",
+    "enableServiceLinks",
+    "podSecurityContext",
+    "securityContext",
+    "serviceAccount",
+    "resources",
+    "autoscaling"
+  ],
+  "type": "object"
+}

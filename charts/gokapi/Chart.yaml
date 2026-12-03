@@ -1,0 +1,46 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: gokapi
+description: Self-hosted file sharing with expiring download links
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - gokapi
+  - file-sharing
+  - firefox-send
+
+home: https://gokapi.readthedocs.io/
+sources:
+  - https://github.com/Forceu/Gokapi
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No icon: neither dashboard-icons nor upstream's own repository ships a
+# static logo asset (Gokapi generates its favicon programmatically at
+# runtime from a user-supplied image, rather than shipping one of its own).
+
+annotations:
+  artifacthub.io/category: web-applications
+  artifacthub.io/license: AGPL-3.0-or-later
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"
