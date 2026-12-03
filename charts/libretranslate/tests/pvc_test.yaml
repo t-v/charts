@@ -1,0 +1,21 @@
+suite: libretranslate pvc
+templates:
+  - templates/pvc.yaml
+tests:
+  - it: renders no PVC by default (persistence.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a PVC when persistence is enabled
+    set:
+      persistence:
+        enabled: true
+        storageClass: standard
+        size: 10Gi
+    asserts:
+      - isKind:
+          of: PersistentVolumeClaim
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-libretranslate

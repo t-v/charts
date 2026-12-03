@@ -1,0 +1,193 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for libretranslate.
+# This is a YAML-formatted file.
+#
+# Independent chart rather than the upstream libretranslate/libretranslate
+# one, which could not be made to work for a GitOps repo with no Ingress
+# controller and a policy against unguarded Secrets:
+#
+#   - it renders a Secret from `adminUser` UNCONDITIONALLY (no `if` guard),
+#     so even with `adminUser: {}` it falls back to the chart's own
+#     defaults and commits `admin` / `mySecretPassword` into the cluster.
+#     There is no way to turn it off.
+#   - it has no HTTPRoute template, only an nginx Ingress.
+#   - it has no startupProbe, so the long first-run model download had to
+#     be worked around with `failureThreshold: 99999`, which does not make
+#     probes tolerant, it disables them.
+
+# -- The LibreTranslate image. See https://github.com/LibreTranslate/LibreTranslate/pkgs/container/libretranslate.
+#
+# The init container below references .Values.image rather than
+# hardcoding a tag, so both containers always run the same build.
+image:
+  repository: ghcr.io/libretranslate/libretranslate
+  pullPolicy: IfNotPresent
+  tag: ""
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 5000
+        targetPort: 5000
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: LibreTranslate has no authentication whatsoever - the API is
+# wide open to anyone who can reach it. A consuming GitOps repo exposing
+# this publicly should gate the route behind its own auth proxy.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Models are downloaded once by the `install-models` init container
+# below and then reused. Disabled by default - a consuming GitOps repo
+# should promote this to real persistent storage through its own values
+# override, matched to whatever UID/GID the image runs as (see
+# podSecurityContext below).
+#
+# RWO is sufficient: one replica, strategyType Recreate.
+persistence:
+  enabled: false
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+
+volumes:
+  - name: models
+    persistentVolumeClaim:
+      claimName: libretranslate
+  # The API-keys database is only used when appSettings.apiKeys is
+  # enabled, which it is not by default. An emptyDir keeps the path
+  # writable without provisioning a volume for a file nothing reads.
+  - name: db
+    emptyDir: {}
+
+volumeMounts:
+  - name: models
+    mountPath: /home/libretranslate/.local/share/argos-translate
+  - name: db
+    mountPath: /app/db
+
+# -- Pre-download the language models before the app starts.
+#
+# This is the whole reason the upstream chart disabled its probes: with an
+# empty volume LibreTranslate fetches models on first request and appears
+# hung. Doing it in an init container means the main container only
+# starts once the models are on disk, so the probes below can stay
+# strict.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: install-models
+    # Rendered through tpl by common.deployment, so this follows the main
+    # image even after Image Updater rewrites the tag. Hardcoding a
+    # version here would silently drift from the app container.
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    command: ["/bin/bash", "-c"]
+    args:
+      - |
+        set -e
+        PKGS=/home/libretranslate/.local/share/argos-translate/packages
+        mkdir -p "$PKGS"
+        if [ -z "$(ls -A "$PKGS")" ]; then
+          echo "installing models for: ${LT_LOAD_ONLY}"
+          /app/venv/bin/python /app/scripts/install_models.py \
+              --load_only_lang_codes "${LT_LOAD_ONLY}"
+        else
+          echo "models already present, skipping download"
+        fi
+    env:
+      # LT_LOAD_ONLY is deliberately narrow - downloading every language
+      # is several GB. A consuming GitOps repo should override this to
+      # match the language pairs it actually needs; it MUST match
+      # LT_LOAD_ONLY in `env` below.
+      - name: LT_LOAD_ONLY
+        value: "en"
+    # No chown and no root. The upstream chart runs this as root to chown
+    # the volume, which fails outright on an NFS export that squashes
+    # root. With a real block-device-backed volume the kubelet has
+    # already applied fsGroup by the time this runs, so inheriting the
+    # pod's securityContext is both sufficient and less privileged.
+    volumeMounts:
+      - name: models
+        mountPath: /home/libretranslate/.local/share/argos-translate
+      - name: db
+        mountPath: /app/db
+
+podSecurityContext: {}
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: LT_HOST
+    value: "0.0.0.0"
+  - name: LT_PORT
+    value: "5000"
+  # Must match the init container above.
+  - name: LT_LOAD_ONLY
+    value: "en"
+  # Models are baked in by the init container; re-checking on every
+  # start only adds latency and an outbound dependency.
+  - name: LT_UPDATE_MODELS
+    value: "false"
+  - name: LT_THREADS
+    value: "4"
+
+# -- The models are already on disk by the time this container starts, so
+# a normal startup budget is enough. No failureThreshold: 99999 - a probe
+# that can never fail cannot restart a wedged pod.
+startupProbe:
+  httpGet:
+    path: /languages
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /languages
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+  timeoutSeconds: 5
+livenessProbe:
+  httpGet:
+    path: /languages
+    port: http
+  periodSeconds: 30
+  failureThreshold: 5
+  timeoutSeconds: 10
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Translation is CPU-bound and bursty; throttling it with a CPU limit
+# would show up as timeouts in callers rather than as slowness here.
+resources:
+  requests:
+    cpu: 200m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
