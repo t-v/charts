@@ -2,6 +2,8 @@
 
 ![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-libretranslate)](https://artifacthub.io/packages/search?repo=t-v-charts-libretranslate)
+
 Self-hosted, offline-capable translation API
 
 **Homepage:** <https://github.com/LibreTranslate/LibreTranslate>

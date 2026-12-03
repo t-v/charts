@@ -2,6 +2,8 @@
 
 ![Version: 0.1.2](https://img.shields.io/badge/Version-0.1.2-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/t-v-charts-jellyfin)](https://artifacthub.io/packages/search?repo=t-v-charts-jellyfin)
+
 Jellyfin media server.
 
 Independent chart rather than the upstream jellyfin/jellyfin one - that
