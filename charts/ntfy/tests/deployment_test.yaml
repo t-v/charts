@@ -1,0 +1,39 @@
+suite: ntfy deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "v2.28.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/binwiederhier/ntfy:v2.28.0
+
+  - it: starts with the serve subcommand
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["serve"]
+
+  - it: disables legacy service-link env vars, since NTFY_PORT collides with the app's own config
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: moves the web app to /app, the setting that makes split routing possible
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NTFY_WEB_ROOT
+            value: "/app"

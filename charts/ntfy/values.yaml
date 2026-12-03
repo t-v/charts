@@ -1,0 +1,219 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for ntfy.
+# This is a YAML-formatted file.
+#
+# ntfy is a pub/sub notification server: publish with an HTTP PUT/POST, receive
+# on phone, desktop or CLI.
+#
+# WARNING: THE ROUTING FOR THIS APP IS COMMONLY SPLIT IN PRODUCTION. Read this
+# before changing the ingress or an auth gate in front of it, because the
+# obvious simplification breaks every mobile client.
+#
+#   /app/*        web UI      -> protected by an auth proxy (e.g. Authelia ExtAuthz)
+#   everything    publish/sub -> unprotected, ntfy's own Basic/Bearer auth
+#
+# The reason a split is possible AT ALL is `NTFY_WEB_ROOT` below. By default
+# the web app is served from `/` and topics are addressed as `/<topic>` - the
+# same prefix - so there is no path boundary to attach a policy to. Moving the
+# web app to `/app` creates one.
+#
+# WARNING: ntfy has NO OIDC support. Authentication is users + ACL + access
+# tokens, and nothing else. An auth proxy in front of the UI therefore gates
+# *reaching the page*; it does not log you in to ntfy. Expect to authenticate
+# twice in a browser if both are in use. That is inherent to the app, not a
+# misconfiguration.
+
+# -- The ntfy image. See https://hub.docker.com/r/binwiederhier/ntfy/tags.
+image:
+  repository: mirror.gcr.io/binwiederhier/ntfy
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # busybox for the wait-for-postgres initContainer common.deployment
+  # injects because postgres.enabled is true below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# -- ntfy must be started with the `serve` subcommand; the bare entrypoint
+# prints help and exits, which presents as an instant CrashLoopBackOff with
+# no error.
+args:
+  - serve
+
+# -- Kubernetes injects NTFY_PORT=tcp://... for a Service named `ntfy`,
+# because service-link env vars are built from the UPPERCASED SERVICE NAME -
+# and ntfy reads its own configuration from NTFY_* variables. No `port`
+# option exists upstream (the listener is NTFY_LISTEN_HTTP), so this is very
+# likely inert - disabled anyway, since this exact class of collision has
+# bitten this repo on other apps whose Service name matches their own config
+# prefix.
+enableServiceLinks: false
+
+# -- Recreate, never RollingUpdate. Two ntfy processes briefly sharing the
+# attachment cache directory can delete each other's in-flight files: ntfy
+# takes full ownership of that directory and removes anything that looks
+# like a message ID without a matching row.
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 80
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: subscribing is a LONG-LIVED stream (/<topic>/ws, /<topic>/sse,
+# /<topic>/json). A gateway's default request timeout would cut every
+# subscriber off mid-stream, which clients see as a reconnect loop rather
+# than an error - disable it per path (`timeouts.request: 0s`) if routing
+# through one.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  - name: NTFY_LISTEN_HTTP
+    value: ":80"
+  # -- THE KEY SETTING - see the header comment. Moves the web app off `/`
+  # so that `/app` can be protected independently of the topic namespace.
+  # Setting this to `disable` would turn ntfy into an API-only server.
+  - name: NTFY_WEB_ROOT
+    value: "/app"
+  # -- Rate limiting identifies visitors by IP. Behind a reverse proxy/
+  # gateway every request arrives from the same proxy pod address, so
+  # without this the entire internet shares ONE bucket and the first busy
+  # client throttles everybody. Upstream flags this as a hard requirement
+  # when proxied.
+  - name: NTFY_BEHIND_PROXY
+    value: "true"
+  # -- Allow login from the web app and API. Signup stays OFF by default:
+  # ntfy's signup has no approval step.
+  - name: NTFY_ENABLE_LOGIN
+    value: "true"
+  - name: NTFY_ENABLE_SIGNUP
+    value: "false"
+  # -- Topic reservation is a paid-tier/Stripe concept upstream; meaningless
+  # for a self-hosted instance.
+  - name: NTFY_ENABLE_RESERVATIONS
+    value: "false"
+  - name: NTFY_ATTACHMENT_CACHE_DIR
+    value: "/var/cache/ntfy/attachments"
+  - name: NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT
+    value: "2G"
+  - name: NTFY_ATTACHMENT_FILE_SIZE_LIMIT
+    value: "15M"
+  - name: NTFY_LOG_LEVEL
+    value: "info"
+
+# -- Health endpoint returns {"healthy":true}.
+livenessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  initialDelaySeconds: 10
+  timeoutSeconds: 10
+  periodSeconds: 30
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  initialDelaySeconds: 5
+  timeoutSeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+startupProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+
+# -- CloudNativePG Cluster configuration. Disabled by default - see
+# `common`'s own `_postgres.tpl` for the full shape.
+#
+# Setting NTFY_DATABASE_URL (in `env`, pointed at the CNPG-generated
+# Secret `<fullname>-db-app`) moves the message cache, the auth/ACL store
+# and the web push subscriptions into Postgres, and IMPLICITLY enables
+# authentication. cache-file/auth-file/web-push-file must then NOT be set -
+# upstream rejects the combination.
+#
+# NOT wired through `common.postgresEnv`: that helper emits separate
+# HOST/PORT/NAME/USER/PASSWORD variables, but ntfy wants one connection
+# string. A consuming GitOps repo enabling postgres should add:
+#
+#   env:
+#     - name: NTFY_DATABASE_URL
+#       valueFrom:
+#         secretKeyRef:
+#           name: <release>-db-app
+#           key: uri
+#     - name: NTFY_AUTH_DEFAULT_ACCESS
+#       value: "deny-all"
+#
+# WARNING: NTFY_AUTH_DEFAULT_ACCESS=deny-all is LOAD-BEARING once
+# database-url is set. database-url enables auth but leaves the default
+# access at read-write, which means an unauthenticated stranger could
+# publish to - and subscribe to - every topic on a publicly routed
+# server. This is the single setting that makes an instance private.
+postgres:
+  enabled: false
+  database: ntfy
+  owner: ntfy
+
+# -- Attachments only. Deliberately NOT persisted by default:
+#
+# ntfy expires attachments after 3 hours by default, so this is transient
+# data by definition, and upstream warns it takes FULL ownership of the
+# directory - it deletes anything matching the message-ID format that has
+# no database row. Pointing that at a shared network path is asking for it
+# to delete something else.
+#
+# emptyDir also keeps a constant write stream off any NFS-backed storage. A
+# pod restart can lose an attachment that nobody fetched within its 3-hour
+# window; the message itself lives in Postgres (if enabled) and is
+# unaffected.
+volumes:
+  - name: attachments
+    emptyDir:
+      sizeLimit: 2Gi
+volumeMounts:
+  - name: attachments
+    mountPath: /var/cache/ntfy/attachments
+
+serviceAccount:
+  create: true
+  automount: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
