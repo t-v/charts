@@ -1,0 +1,17 @@
+{{/*
+  Immich's declarative configuration.
+
+  Rendered from .Values.immichConfig so the settings stay readable in git
+  rather than being buried in a Secret. The OAuth client secret is NOT here -
+  it is injected at runtime by the render-config init container from the sealed
+  Secret, so this ConfigMap is safe to read.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-config
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  immich.json: |
+{{ .Values.immichConfig | toPrettyJson | indent 4 }}

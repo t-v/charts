@@ -1,0 +1,49 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: immich
+description: Self-hosted photo and video management with CLIP/face-recognition search
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+#
+# WARNING: Immich's startup migrations are one-way. A consuming GitOps
+# repo should pin image.tag by hand and review every version bump, never
+# let an automated image updater track `latest` here.
+appVersion: "v3.2.2"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - immich
+  - photos
+  - video
+  - self-hosted
+
+home: https://immich.app
+sources:
+  - https://github.com/immich-app/immich
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/immich/icon.png
+
+annotations:
+  artifacthub.io/category: web-applications
+  artifacthub.io/license: AGPL-3.0-or-later
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

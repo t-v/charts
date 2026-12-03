@@ -1,0 +1,19 @@
+{{/*
+Immich runs two Deployments from one chart: the server (API + web + workers) and
+the machine-learning service.
+
+Both come from `common.deployment` via the component pattern - each entry in
+`.Values.components` is merged over the chart's own values, so the shared bits
+(service account, security context, image pull policy, dependency waits) are
+defined once and the per-component values only carry what differs.
+
+This chart used to hand-write both Deployments - 262 lines - which meant every
+improvement to the common template had to be re-applied here by hand, and was
+silently missed when it was not. The dependency-wait initContainers are exactly
+that case: immich was the worst crashlooper on a cold boot (6 restarts) and the
+only local chart that did not get them.
+*/}}
+{{- range $name, $component := .Values.components }}
+---
+{{ include "common.deployment" (dict "root" $ "component" $name "values" $component) }}
+{{- end }}

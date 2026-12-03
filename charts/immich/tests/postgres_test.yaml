@@ -1,0 +1,45 @@
+suite: immich postgres
+templates:
+  - templates/postgres.yaml
+tests:
+  - it: renders a CloudNativePG Cluster requiring the vchord shared_preload_library
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: Cluster
+      - equal:
+          path: spec.bootstrap.initdb.database
+          value: immich
+      - contains:
+          path: spec.postgresql.shared_preload_libraries
+          content: vchord.so
+      - contains:
+          path: spec.bootstrap.initdb.postInitApplicationSQL
+          content: CREATE EXTENSION IF NOT EXISTS "vchord" CASCADE
+
+  - it: uses the VectorChord operand image, not the stock CNPG one
+    set:
+      extraImages.postgres.tag: "16-0.4.2"
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.imageName
+          value: ghcr.io/tensorchord/cloudnative-vectorchord:16-0.4.2
+
+  - it: renders a ScheduledBackup when a consumer configures barman backup
+    set:
+      postgres:
+        backup:
+          barmanObjectStore:
+            destinationPath: "s3://bucket/immich-db"
+            endpointURL: "http://garage:3900"
+        scheduledBackup:
+          enabled: true
+          schedule: "0 0 2 * * *"
+    documentIndex: 1
+    asserts:
+      - isKind:
+          of: ScheduledBackup
+      - equal:
+          path: spec.schedule
+          value: "0 0 2 * * *"

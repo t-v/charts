@@ -1,0 +1,21 @@
+{{- $fullName := include "common.fullname" . -}}
+# Cache for the CLIP and face-recognition models.
+#
+# Not an emptyDir: the models are ~1GB and are fetched from the internet on
+# first use, so losing them on every restart means a slow first search and an
+# outbound dependency at exactly the wrong moment.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullName }}-model-cache
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.machineLearning.cache.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.machineLearning.cache.size }}

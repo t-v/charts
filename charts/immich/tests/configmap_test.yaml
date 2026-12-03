@@ -1,0 +1,19 @@
+suite: immich configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders the immich.json config from immichConfig
+    set:
+      immichConfig:
+        oauth:
+          enabled: true
+          issuerUrl: https://auth.example.com/.well-known/openid-configuration
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["immich.json"]
+          pattern: '"enabled":\s*true'
+      - matchRegex:
+          path: data["immich.json"]
+          pattern: 'auth\.example\.com'

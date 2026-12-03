@@ -1,0 +1,37 @@
+{{- $fullName := include "common.fullname" . -}}
+{{- $labels := include "common.labels" . -}}
+{{- $selectorLabels := include "common.selectorLabels" . -}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 2283
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- $selectorLabels | nindent 4 }}
+    component: server
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullName }}-machine-learning
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3003
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- $selectorLabels | nindent 4 }}
+    component: machine-learning

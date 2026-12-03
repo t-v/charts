@@ -1,0 +1,1591 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "description": "Pod affinity. Leaving this EMPTY does not mean \"no affinity\" -\n`common.deployment` and `common.jobs` apply a default (see\n`common.affinity` in `_helpers.tpl`) that scores non-control-plane nodes\nhigher, so workload drifts to workers without any chart opting in. Setting\na value here REPLACES that default outright rather than merging with it.",
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "components": {
+      "description": "- deployments -----------------------------------------------------------",
+      "properties": {
+        "machine-learning": {
+          "properties": {
+            "env": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "env"
+            },
+            "image": {
+              "description": "The image the ML Deployment actually runs. Kept in lockstep with\n`image.tag` at the top of this file - Immich ships server and ML as\none release and a mismatch is unsupported, which is also why it is\nnot in `extraImages`: it must not move on its own.",
+              "properties": {
+                "repository": {
+                  "default": "ghcr.io/immich-app/immich-machine-learning",
+                  "title": "repository",
+                  "type": "string"
+                },
+                "tag": {
+                  "default": "",
+                  "title": "tag",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "repository",
+                "tag"
+              ],
+              "title": "image",
+              "type": "object"
+            },
+            "ingress": {
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "title": "ingress",
+              "type": "object"
+            },
+            "livenessProbe": {
+              "properties": {
+                "failureThreshold": {
+                  "default": 5,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 30,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                },
+                "timeoutSeconds": {
+                  "default": 10,
+                  "title": "timeoutSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "timeoutSeconds",
+                "failureThreshold"
+              ],
+              "title": "livenessProbe",
+              "type": "object"
+            },
+            "postgres": {
+              "description": "CLIP and face recognition. Talks to nothing but the server, so it has\nno ingress and no database.\n\npostgres/redis are disabled HERE ONLY - the chart-level values enable\nthem so common.postgres and common.redis still create the Cluster and\nRedis for the server. Without this the ML pod would wait for a\ndatabase it never opens a connection to, delaying face recognition\nbehind Postgres for no reason.",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "title": "postgres",
+              "type": "object"
+            },
+            "readinessProbe": {
+              "properties": {
+                "failureThreshold": {
+                  "default": 3,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 10,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                },
+                "timeoutSeconds": {
+                  "default": 5,
+                  "title": "timeoutSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "timeoutSeconds",
+                "failureThreshold"
+              ],
+              "title": "readinessProbe",
+              "type": "object"
+            },
+            "redis": {
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "title": "redis",
+              "type": "object"
+            },
+            "resources": {
+              "description": "CPU-bound and bursty. No CPU limit (repo convention) so a library\nscan can use what is free, but a memory ceiling so it cannot take the\nnode down.",
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "memory": {
+                      "default": "4Gi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memory"
+                  ],
+                  "title": "limits",
+                  "type": "object"
+                },
+                "requests": {
+                  "properties": {
+                    "cpu": {
+                      "default": "200m",
+                      "title": "cpu",
+                      "type": "string"
+                    },
+                    "memory": {
+                      "default": "1280Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cpu",
+                    "memory"
+                  ],
+                  "title": "requests",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "title": "resources",
+              "type": "object"
+            },
+            "services": {
+              "properties": {
+                "main": {
+                  "properties": {
+                    "ports": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "name": {
+                                "default": "http",
+                                "title": "name",
+                                "type": "string"
+                              },
+                              "port": {
+                                "default": 3003,
+                                "title": "port",
+                                "type": "integer"
+                              },
+                              "protocol": {
+                                "default": "TCP",
+                                "title": "protocol",
+                                "type": "string"
+                              },
+                              "targetPort": {
+                                "default": 3003,
+                                "title": "targetPort",
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "port",
+                              "targetPort",
+                              "protocol"
+                            ],
+                            "type": "object"
+                          }
+                        ],
+                        "required": []
+                      },
+                      "title": "ports",
+                      "type": "array"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "title": "type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "ports"
+                  ],
+                  "title": "main",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "main"
+              ],
+              "title": "services",
+              "type": "object"
+            },
+            "startupProbe": {
+              "properties": {
+                "failureThreshold": {
+                  "default": 60,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 10,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "failureThreshold"
+              ],
+              "title": "startupProbe",
+              "type": "object"
+            },
+            "volumeMounts": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumeMounts"
+            },
+            "volumes": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumes"
+            }
+          },
+          "required": [
+            "postgres",
+            "redis",
+            "image",
+            "services",
+            "ingress",
+            "startupProbe",
+            "readinessProbe",
+            "livenessProbe",
+            "resources"
+          ],
+          "title": "machine-learning",
+          "type": "object"
+        },
+        "server": {
+          "properties": {
+            "env": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "env"
+            },
+            "initContainers": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "initContainers"
+            },
+            "livenessProbe": {
+              "properties": {
+                "failureThreshold": {
+                  "default": 5,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/api/server/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 30,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                },
+                "timeoutSeconds": {
+                  "default": 10,
+                  "title": "timeoutSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "timeoutSeconds",
+                "failureThreshold"
+              ],
+              "title": "livenessProbe",
+              "type": "object"
+            },
+            "readinessProbe": {
+              "properties": {
+                "failureThreshold": {
+                  "default": 3,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/api/server/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 10,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                },
+                "timeoutSeconds": {
+                  "default": 5,
+                  "title": "timeoutSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "timeoutSeconds",
+                "failureThreshold"
+              ],
+              "title": "readinessProbe",
+              "type": "object"
+            },
+            "resources": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "memory": {
+                      "default": "4Gi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memory"
+                  ],
+                  "title": "limits",
+                  "type": "object"
+                },
+                "requests": {
+                  "properties": {
+                    "cpu": {
+                      "default": "100m",
+                      "title": "cpu",
+                      "type": "string"
+                    },
+                    "memory": {
+                      "default": "2048Mi",
+                      "title": "memory",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cpu",
+                    "memory"
+                  ],
+                  "title": "requests",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "requests",
+                "limits"
+              ],
+              "title": "resources",
+              "type": "object"
+            },
+            "services": {
+              "description": "API, web UI and the background workers.",
+              "properties": {
+                "main": {
+                  "properties": {
+                    "ports": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "name": {
+                                "default": "http",
+                                "title": "name",
+                                "type": "string"
+                              },
+                              "port": {
+                                "default": 2283,
+                                "title": "port",
+                                "type": "integer"
+                              },
+                              "protocol": {
+                                "default": "TCP",
+                                "title": "protocol",
+                                "type": "string"
+                              },
+                              "targetPort": {
+                                "default": 2283,
+                                "title": "targetPort",
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "port",
+                              "targetPort",
+                              "protocol"
+                            ],
+                            "type": "object"
+                          }
+                        ],
+                        "required": []
+                      },
+                      "title": "ports",
+                      "type": "array"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "title": "type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "ports"
+                  ],
+                  "title": "main",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "main"
+              ],
+              "title": "services",
+              "type": "object"
+            },
+            "startupProbe": {
+              "description": "First start runs database migrations, which on a large library can\ntake minutes - hence the generous startupProbe. Liveness only takes\nover once that has passed.",
+              "properties": {
+                "failureThreshold": {
+                  "default": 60,
+                  "title": "failureThreshold",
+                  "type": "integer"
+                },
+                "httpGet": {
+                  "properties": {
+                    "path": {
+                      "default": "/api/server/ping",
+                      "title": "path",
+                      "type": "string"
+                    },
+                    "port": {
+                      "default": "http",
+                      "title": "port",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "port"
+                  ],
+                  "title": "httpGet",
+                  "type": "object"
+                },
+                "periodSeconds": {
+                  "default": 10,
+                  "title": "periodSeconds",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "httpGet",
+                "periodSeconds",
+                "failureThreshold"
+              ],
+              "title": "startupProbe",
+              "type": "object"
+            },
+            "volumeMounts": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumeMounts"
+            },
+            "volumes": {
+              "description": "No media volume by default - a consuming GitOps repo overrides this\nwhole list to mount its own storage at /data, matching\n`mediaVolume` above.",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "volumes"
+            }
+          },
+          "required": [
+            "services",
+            "startupProbe",
+            "readinessProbe",
+            "livenessProbe",
+            "resources"
+          ],
+          "title": "server",
+          "type": "object"
+        }
+      },
+      "required": [
+        "server",
+        "machine-learning"
+      ],
+      "title": "components",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "Kubernetes injects an IMMICH_PORT / IMMICH_SERVER_PORT variable for every\nService in this namespace, e.g. IMMICH_PORT=tcp://10.43.x.x:2283, which\ncollides with Immich's own configuration names and makes it read a URL\nwhere it expects a port number.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. See charts/common/values.yaml for why\nthese are declared rather than left as library defaults - each is tracked\nindependently of the server image above.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres / wait-for-redis initContainers that\ncommon.deployment injects for the server component.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        },
+        "postgres": {
+          "description": "The CloudNativePG OPERAND image - see `postgres.imageName` below, which\nis where it is consumed. NOT the stock CNPG image: this one ships\nVectorChord (vchord), which current Immich requires for vector search -\nsee `postgres.postInitApplicationSQL` below.\n\nWARNING: bumping this is a DATABASE change, not an image change - moving\nthe vchord line replaces the extension binary under a live cluster and\ngenerally needs an `ALTER EXTENSION vchord UPDATE` afterwards, plus a\nrebuild of any vchordrq indexes. Treat it like a migration, with a\nbackup first.\n\nNever auto-updated, even if this chart ever grows an imageupdater\ntemplate. `image.autoUpdate: false` above only opts the SERVER image\nout; extraImages are tracked independently, and a digest bump here is\na rolling restart of the database, not a redeploy of a stateless app.",
+          "properties": {
+            "repository": {
+              "default": "ghcr.io/tensorchord/cloudnative-vectorchord",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "postgres",
+          "type": "object"
+        },
+        "redis": {
+          "description": "The Redis the ot-container-kit operator starts for `redis:` below.",
+          "properties": {
+            "repository": {
+              "default": "quay.io/opstree/redis",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "redis",
+          "type": "object"
+        }
+      },
+      "required": [
+        "redis",
+        "dependencyWait",
+        "postgres"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The Immich server image. See\nhttps://github.com/immich-app/immich/pkgs/container/immich-server",
+      "properties": {
+        "autoUpdate": {
+          "default": false,
+          "description": "The opt-out, stated explicitly rather than left to the absence of\ntemplates/imageupdater.yaml - see the WARNING on this file's header for\nwhy. A consuming GitOps repo wiring every local chart's imageUpdater on\nby default (see integration.argocdImageUpdater in charts/common) should\nrespect this chart's own choice to stay off it.",
+          "title": "autoUpdate",
+          "type": "boolean"
+        },
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/immich-app/immich-server",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag",
+        "autoUpdate"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "imageUpdater": {
+      "description": "Deliberately off. See the comment on image.tag - Immich's startup\nmigrations are one way, so version changes should be reviewed by hand.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "imageUpdater",
+      "type": "object"
+    },
+    "immichConfig": {
+      "description": "Written to /config/immich.json. Only the keys set here are overridden;\neverything else keeps Immich's defaults.\n\nWARNING: setting `oauth` at all makes the ENTIRE admin settings UI\nread-only, not just the OAuth section. Changing anything in Settings then\nmeans editing this file.",
+      "required": [],
+      "title": "immichConfig",
+      "type": "object"
+    },
+    "ingress": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        },
+        "requestTimeout": {
+          "default": "0s",
+          "description": "No timeout by default. Phone uploads of large videos can run for\nminutes; a consuming GitOps repo's gateway timeout, if it has one,\nshould not cut them off part-way - see the per-rule override in\ntemplates/httproute.yaml.",
+          "title": "requestTimeout",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts",
+        "requestTimeout"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "Liveness probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "machineLearning": {
+      "properties": {
+        "cache": {
+          "properties": {
+            "size": {
+              "default": "10Gi",
+              "title": "size",
+              "type": "string"
+            },
+            "storageClass": {
+              "default": "",
+              "description": "A real block-storage class, not an NFS-backed one: the models are\nfetched and written by the ML container as its own user, and an NFS\nexport that squashes ownership will refuse the chown this needs.",
+              "title": "storageClass",
+              "type": "string"
+            }
+          },
+          "required": [
+            "storageClass",
+            "size"
+          ],
+          "title": "cache",
+          "type": "object"
+        },
+        "env": {
+          "items": {
+            "additionalProperties": true,
+            "required": [],
+            "type": "object"
+          },
+          "required": [],
+          "title": "env"
+        },
+        "image": {
+          "description": "Only `cache` below is read by anything (templates/pvc.yaml). The ML\nDeployment is rendered from `components.machine-learning`, so THAT is\nwhere its image actually comes from - this copy is inert and kept only\nso the two do not disagree when someone edits the obvious one.",
+          "properties": {
+            "repository": {
+              "default": "ghcr.io/immich-app/immich-machine-learning",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "image",
+          "type": "object"
+        },
+        "resources": {
+          "description": "CPU-bound and bursty. No CPU limit (repo convention) so a library scan\ncan use what is free, but a memory ceiling so it cannot take the node\ndown.",
+          "properties": {
+            "limits": {
+              "properties": {
+                "memory": {
+                  "default": "4Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "properties": {
+                "cpu": {
+                  "default": "200m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "1Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        }
+      },
+      "required": [
+        "image",
+        "cache",
+        "resources"
+      ],
+      "title": "machineLearning",
+      "type": "object"
+    },
+    "mediaVolume": {
+      "description": "- storage -------------------------------------------------------------\n\nDisabled by default - a consuming GitOps repo supplies its own media\nvolume (NFS, a PVC, or whatever already holds the library) through its own\nvalues override, matching `components.server.volumes`/`volumeMounts` below.\n\nWARNING: only one Immich may ever write to a given media root at a time.",
+      "required": [],
+      "title": "mediaVolume",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "description": "Node selector for the primary workload.",
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "oauth": {
+      "description": "- single sign-on ------------------------------------------------------\n\nImmich has no env vars for OAuth; its only declarative option is\nIMMICH_CONFIG_FILE. That file is rendered by the render-config init\ncontainer from immichConfig below plus this Secret. Disabled by default -\na consuming GitOps repo supplies a real Secret name and immichConfig.oauth\nblock through its own values override.",
+      "properties": {
+        "existingSecret": {
+          "default": "",
+          "title": "existingSecret",
+          "type": "string"
+        },
+        "secretKey": {
+          "default": "OAUTH_CLIENT_SECRET",
+          "title": "secretKey",
+          "type": "string"
+        }
+      },
+      "required": [
+        "existingSecret",
+        "secretKey"
+      ],
+      "title": "oauth",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Immich runs as root by default. A consuming GitOps repo whose storage\nbackend squashes ownership (an NFS export, for example) should override\nthis to match whatever UID/GID that storage maps to.",
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "- database --------------------------------------------------------------\n\nCloudNativePG, via common.postgres. Enabled by default: Immich has no\nsupported way to run without Postgres plus a vector extension.",
+      "properties": {
+        "database": {
+          "default": "immich",
+          "title": "database",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "imageName": {
+          "default": "{{ include \"common.imageRef\" (dict \"ctx\" $ \"key\" \"postgres\") }}",
+          "description": "NOT the stock CloudNativePG image, which has no vector extension at\nall. This one ships VectorChord (vchord) built on pgvector, which\ncurrent Immich requires.\n\nDeclared in extraImages.postgres at the top of this file -\ncommon.postgres tpl's this field - so the operand image sits with\nevery other image this chart runs instead of being a literal nothing\ncould track. Read the warning there before changing it.",
+          "title": "imageName",
+          "type": "string"
+        },
+        "owner": {
+          "default": "immich",
+          "title": "owner",
+          "type": "string"
+        },
+        "postInitApplicationSQL": {
+          "description": "Runs once, as superuser, when the database is first created. The app\nuser is not a superuser and so cannot install these itself.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "required": []
+          },
+          "title": "postInitApplicationSQL",
+          "type": "array"
+        },
+        "postgresql": {
+          "properties": {
+            "shared_preload_libraries": {
+              "description": "REQUIRED. vchord refuses to be created otherwise:\n  ERROR: vchord must be loaded via shared_preload_libraries",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "shared_preload_libraries",
+              "type": "array"
+            }
+          },
+          "required": [
+            "shared_preload_libraries"
+          ],
+          "title": "postgresql",
+          "type": "object"
+        },
+        "resources": {
+          "properties": {
+            "limits": {
+              "properties": {
+                "memory": {
+                  "default": "2Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "properties": {
+                "cpu": {
+                  "default": "100m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "512Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        },
+        "size": {
+          "default": "20Gi",
+          "title": "size",
+          "type": "string"
+        },
+        "storageClass": {
+          "default": "",
+          "title": "storageClass",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "database",
+        "owner",
+        "size",
+        "storageClass",
+        "imageName",
+        "postgresql",
+        "postInitApplicationSQL",
+        "resources"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "description": "Readiness probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "redis": {
+      "description": "- redis -------------------------------------------------------------\n\nJob queue only - everything in it is rebuildable, so no persistence.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "persistence": {
+          "default": false,
+          "title": "persistence",
+          "type": "boolean"
+        },
+        "redisConfig": {
+          "description": "Turn RDB snapshots OFF. With persistence disabled there is no volume,\nso every scheduled background save fails and the pod is eventually\nSIGKILLed mid-fork. Redis holds only the job queue here, all of which\nImmich can rebuild, so there is nothing worth snapshotting.\n\nNOTE: additionalRedisConfig takes a ConfigMap NAME, not inline config.\nThe ConfigMap is rendered by templates/redis-config.yaml.",
+          "properties": {
+            "additionalRedisConfig": {
+              "default": "immich-redis-config",
+              "title": "additionalRedisConfig",
+              "type": "string"
+            }
+          },
+          "required": [
+            "additionalRedisConfig"
+          ],
+          "title": "redisConfig",
+          "type": "object"
+        }
+      },
+      "required": [
+        "enabled",
+        "persistence",
+        "redisConfig"
+      ],
+      "title": "redis",
+      "type": "object"
+    },
+    "resources": {
+      "description": "Repo convention: always set requests and a memory limit, never a CPU\nlimit.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "4Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "100m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "1Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "description": "Pod-level securityContext override.",
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "description": "The container listens on 2283 and the chart's own templates/service.yaml\ndeclares that directly (so the two ClusterIP Services for server and ML\ncan each get their own ports), so this only exists because charts/common\nexpects the key at the chart level.",
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "default": "http",
+                        "title": "name",
+                        "type": "string"
+                      },
+                      "port": {
+                        "default": 2283,
+                        "title": "port",
+                        "type": "integer"
+                      },
+                      "protocol": {
+                        "default": "TCP",
+                        "title": "protocol",
+                        "type": "string"
+                      },
+                      "targetPort": {
+                        "default": 2283,
+                        "title": "targetPort",
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "port",
+                      "targetPort",
+                      "protocol"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "ports",
+              "type": "array"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "description": "Tolerations for the primary workload.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "tolerations"
+    },
+    "volumeMounts": {
+      "description": "Volume mounts for the primary container.\n\n```yaml\nvolumeMounts:\n  - name: config\n    mountPath: /config\n  - name: data\n    mountPath: /data\n```",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: nas.example.lan\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
+      "required": [],
+      "title": "volumes"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "strategyType",
+    "services",
+    "ingress",
+    "mediaVolume",
+    "podSecurityContext",
+    "machineLearning",
+    "enableServiceLinks",
+    "components",
+    "postgres",
+    "redis",
+    "oauth",
+    "immichConfig",
+    "serviceAccount",
+    "resources",
+    "autoscaling",
+    "imageUpdater"
+  ],
+  "type": "object"
+}

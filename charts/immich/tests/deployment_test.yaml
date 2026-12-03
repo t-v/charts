@@ -1,0 +1,72 @@
+suite: immich deployments
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders both the server and machine-learning Deployments
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: server Deployment runs wait-for-postgres and wait-for-redis before render-config
+    template: templates/deployment.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-immich-server
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: wait-for-postgres
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: wait-for-redis
+      - equal:
+          path: spec.template.spec.initContainers[2].name
+          value: render-config
+
+  - it: machine-learning Deployment has no dependency waits (postgres/redis disabled for this component)
+    template: templates/deployment.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-immich-machine-learning
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: resolves server image from image.repository and image.tag
+    set:
+      image.tag: "v3.3.0"
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/immich-app/immich-server:v3.3.0
+
+  - it: resolves machine-learning image from its own components block, independently of image.tag
+    set:
+      image.tag: "v3.3.0"
+      components.machine-learning.image.tag: "v3.3.0"
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/immich-app/immich-machine-learning:v3.3.0
+
+  - it: disables legacy service-link env vars, since IMMICH_PORT collides with the app's own config
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: uses the Recreate strategy on both components
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+        documentIndex: 0
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+        documentIndex: 1

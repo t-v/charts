@@ -1,0 +1,17 @@
+{{- if .Values.redis.enabled }}
+{{/*
+  Extra redis.conf fragment for the Redis instance.
+
+  The operator's `additionalRedisConfig` field takes the NAME of a ConfigMap,
+  not the config itself, and reads the key `redis-additional.conf` from it.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-redis-config
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  redis-additional.conf: |
+    save ""
+{{- end }}

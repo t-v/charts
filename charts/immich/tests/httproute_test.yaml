@@ -1,0 +1,24 @@
+suite: immich httproute
+templates:
+  - templates/httproute.yaml
+tests:
+  - it: renders no HTTPRoute by default (ingress.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders an HTTPRoute with no request timeout by default, for large uploads
+    set:
+      ingress:
+        enabled: true
+        hosts:
+          - host: immich.example.com
+    asserts:
+      - isKind:
+          of: HTTPRoute
+      - equal:
+          path: spec.hostnames[0]
+          value: immich.example.com
+      - equal:
+          path: spec.rules[0].timeouts.request
+          value: "0s"
