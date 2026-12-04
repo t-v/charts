@@ -85,6 +85,7 @@ ingress:
 #     provider. Upstream's own docs say this variable "wins
 #     unconditionally" when set, which bypasses that broken resolution
 #     entirely.
+# @default -- see values.yaml
 env:
   - name: BINDERY_PORT
     value: "8787"

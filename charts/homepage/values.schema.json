@@ -261,6 +261,7 @@
       "type": "object"
     },
     "initContainers": {
+      "description": "Seeds the writable config directory from the ConfigMap. Runs on\nevery start, so the ConfigMap stays authoritative for the files it\ndefines while leaving Homepage free to add its own.",
       "items": {
         "additionalProperties": true,
         "required": [],
@@ -434,7 +435,7 @@
       "type": "object"
     },
     "podAnnotations": {
-      "description": "Rolls the pod whenever the config ConfigMap or the images ConfigMap\nchanges.\n\nThe init container copies the rendered config in at startup, so without\nthis a config-only edit would leave the GitOps controller reporting Synced\nwhile the running pod kept serving the old dashboard. (Requires the `tpl`\non podAnnotations in charts/common/templates/_deployment.tpl.)\n\nDiscovered tiles are unaffected either way - those are read from the\nKubernetes API at request time, so annotating a route needs no restart.",
+      "description": "Rolls the pod whenever the config ConfigMap or the images ConfigMap\nchanges. The init container copies the rendered config in at startup,\nso without this a config-only edit would leave the GitOps controller\nreporting Synced while the running pod kept serving the old dashboard.\nDiscovered tiles are unaffected either way - those are read from the\nKubernetes API at request time, so annotating a route needs no restart.",
       "properties": {
         "checksum/config": {
           "default": "{{ toYaml .Values.configMaps | sha256sum }}",

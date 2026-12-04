@@ -54,24 +54,14 @@ Kubernetes: `>=1.23.0-0`
 | images.enabled | bool | `false` |  |
 | ingress.enabled | bool | `false` |  |
 | ingress.hosts | list | `[]` |  |
-| initContainers[0].args[0] | string | `"set -eu\ncp /config-src/*.yaml /config-src/*.css /config-src/*.js /app/config/ 2>/dev/null || true\nmkdir -p /app/config/logs\necho \"seeded config:\"\nls -1 /app/config/\n"` |  |
-| initContainers[0].command[0] | string | `"sh"` |  |
-| initContainers[0].command[1] | string | `"-c"` |  |
-| initContainers[0].image | string | `"{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"` |  |
-| initContainers[0].name | string | `"seed-config"` |  |
-| initContainers[0].volumeMounts[0].mountPath | string | `"/app/config"` |  |
-| initContainers[0].volumeMounts[0].name | string | `"config"` |  |
-| initContainers[0].volumeMounts[1].mountPath | string | `"/config-src"` |  |
-| initContainers[0].volumeMounts[1].name | string | `"config-src"` |  |
-| initContainers[0].volumeMounts[1].readOnly | bool | `true` |  |
+| initContainers | list | see values.yaml | Seeds the writable config directory from the ConfigMap. Runs on every start, so the ConfigMap stays authoritative for the files it defines while leaving Homepage free to add its own. @schema items:   type: object   additionalProperties: true @schema |
 | livenessProbe.failureThreshold | int | `6` |  |
 | livenessProbe.httpGet.path | string | `"/api/healthcheck"` |  |
 | livenessProbe.httpGet.port | string | `"http"` |  |
 | livenessProbe.initialDelaySeconds | int | `30` |  |
 | livenessProbe.periodSeconds | int | `30` |  |
 | livenessProbe.timeoutSeconds | int | `15` |  |
-| podAnnotations.checksum/config | string | `"{{ toYaml .Values.configMaps | sha256sum }}"` |  |
-| podAnnotations.checksum/images | string | `"{{ toYaml .Values.images | sha256sum }}"` |  |
+| podAnnotations | object | see values.yaml | Rolls the pod whenever the config ConfigMap or the images ConfigMap changes. The init container copies the rendered config in at startup, so without this a config-only edit would leave the GitOps controller reporting Synced while the running pod kept serving the old dashboard. Discovered tiles are unaffected either way - those are read from the Kubernetes API at request time, so annotating a route needs no restart. |
 | podSecurityContext.fsGroup | int | `1000` |  |
 | podSecurityContext.runAsGroup | int | `1000` |  |
 | podSecurityContext.runAsNonRoot | bool | `true` |  |

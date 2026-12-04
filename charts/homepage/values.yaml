@@ -66,16 +66,13 @@ ingress:
   enabled: false
   hosts: []
 
-# Rolls the pod whenever the config ConfigMap or the images ConfigMap
-# changes.
-#
-# The init container copies the rendered config in at startup, so without
-# this a config-only edit would leave the GitOps controller reporting Synced
-# while the running pod kept serving the old dashboard. (Requires the `tpl`
-# on podAnnotations in charts/common/templates/_deployment.tpl.)
-#
+# -- Rolls the pod whenever the config ConfigMap or the images ConfigMap
+# changes. The init container copies the rendered config in at startup,
+# so without this a config-only edit would leave the GitOps controller
+# reporting Synced while the running pod kept serving the old dashboard.
 # Discovered tiles are unaffected either way - those are read from the
 # Kubernetes API at request time, so annotating a route needs no restart.
+# @default -- see values.yaml
 podAnnotations:
   checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
   # ⚠️ Not redundant with the kubelet's own ConfigMap sync. Upstream: "You
@@ -196,15 +193,16 @@ volumeMounts:
   - name: images
     mountPath: /app/public/icons
     readOnly: true
+# -- Seeds the writable config directory from the ConfigMap. Runs on
+# every start, so the ConfigMap stays authoritative for the files it
+# defines while leaving Homepage free to add its own.
+# @default -- see values.yaml
 # @schema
 # items:
 #   type: object
 #   additionalProperties: true
 # @schema
 initContainers:
-  # Seeds the writable config directory from the ConfigMap. Runs on every
-  # start, so the ConfigMap stays authoritative for the files it defines
-  # while leaving Homepage free to add its own.
   - name: seed-config
     image: '{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}'
     command: ['sh', '-c']

@@ -109,10 +109,9 @@ garage:
       index: "index.html"
   admin:
     apiBindAddr: "[::]:3903"
-  # -- Additional configuration to append to garage.toml. Use a multi-line string for custom config.
-  # Example:
-  #  additionalTopLevelConfig: |-
-  #    data_fsync = true
+  # -- Additional configuration to append to garage.toml. Use a multi-line
+  # string for custom config, for example a literal block scalar setting
+  # data_fsync to true.
   additionalTopLevelConfig: ""
   # -- if not empty string, allow using an existing ConfigMap for the garage.toml,
   # if set, ignores garage.toml
@@ -427,6 +426,7 @@ staticVolumes:
 # whole `script` with its own bucket/key list through its own values
 # override; see the comments inside the script for what each step is
 # actually checking for and why.
+# @default -- see values.yaml
 bootstrap:
   enabled: false
   # common.bootstrapJob tpl's this, so it resolves from extraImages at the

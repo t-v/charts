@@ -302,7 +302,7 @@
       "properties": {
         "additionalTopLevelConfig": {
           "default": "",
-          "description": "Additional configuration to append to garage.toml. Use a multi-line string for custom config.\nExample:\n additionalTopLevelConfig: |-\n   data_fsync = true",
+          "description": "Additional configuration to append to garage.toml. Use a multi-line\nstring for custom config, for example a literal block scalar setting\ndata_fsync to true.",
           "title": "additionalTopLevelConfig",
           "type": "string"
         },

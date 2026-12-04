@@ -126,30 +126,28 @@ env:
   - name: TZ
     value: UTC
 
-# -- Scratch space for in-flight transcodes. A transcode writes the entire
-# output file here before moving it into place, so this should NOT be a
-# network share in a real deployment - that pushes every byte across the
-# network twice and makes the job disk-bound on a share other apps may also
-# be using.
+# -- Media libraries and scratch space for in-flight transcodes. Empty
+# by default - a consuming GitOps repo mounts its own shares and
+# scratch disk through its own values override, at the SAME paths its
+# other media apps (the *arrs, a media server) use - the *arrs hand
+# FileFlows paths like `/media/series/...`, and if the two disagree
+# about where a file lives, libraries silently scan nothing.
 #
-# ⚠️ AND SHOULD NOT BE AN emptyDir EITHER IN PRODUCTION. An emptyDir lives on
-# the node's root filesystem, the same spindle as the control plane's own
-# state (etcd, if colocated) and every container image. FileFlows runs
-# several transcode runners concurrently, each with its own Runner-<uuid>
-# directory in here, and a handful of parallel 4K jobs can measure in the
-# tens of gigabytes with nothing bounding them - filling the node's root
-# disk this way can trigger kubelet's DiskPressure eviction and take down
-# everything else scheduled on that node, not just this pod. (This chart
-# defaults to emptyDir anyway, purely so it runs out of the box; point
-# `volumes` at a dedicated local disk through a values override before
-# running anything beyond a smoke test.)
-#
-# -- Media libraries and scratch space. Empty by default - a consuming
-# GitOps repo mounts its own shares and scratch disk through its own values
-# override, at the SAME paths its other media apps (the *arrs, a media
-# server) use. This matters: the *arrs hand FileFlows paths like
-# `/media/series/...`, and if the two disagree about where a file lives,
-# libraries silently scan nothing.
+# WARNING: Scratch should be neither a network share (a transcode
+# writes the entire output file here before moving it into place, so a
+# network share pushes every byte across the network twice) nor an
+# emptyDir in production - that lives on the node's root filesystem,
+# the same spindle as the control plane's own state and every
+# container image. FileFlows runs several transcode runners
+# concurrently, each with its own Runner-<uuid> directory, and a
+# handful of parallel 4K jobs can measure in the tens of gigabytes with
+# nothing bounding them - filling the node's root disk this way can
+# trigger kubelet's DiskPressure eviction and take down everything else
+# scheduled on that node, not just this pod. This chart defaults to
+# emptyDir anyway, purely so it runs out of the box; point `volumes` at
+# a dedicated local disk through a values override before running
+# anything beyond a smoke test.
+# @default -- see values.yaml
 # @schema
 # items:
 #   type: object
@@ -195,7 +193,7 @@ autoscaling:
   maxReplicas: 100
   targetCPUUtilizationPercentage: 80
 
-# -- Flow definitions pushed into FileFlows from git.
+# Flow definitions pushed into FileFlows from git.
 #
 # FileFlows keeps flows in its own database on the config PVC - runtime
 # state, invisible to a redeploy. A flow built in the UI exists only there;
@@ -264,7 +262,7 @@ autoscaling:
 # target URL is `{{ .Values.appriseUrl }}`, templated into the flow JSON at
 # render time (see templates/flows-configmap.yaml) - set `appriseUrl` below
 # through a values override rather than editing files/*.json directly.
-#
+
 # -- An empty Apprise target disables nothing by itself (an empty URL still
 # gets curl'd and simply fails each time, which is harmless but noisy in
 # the job's own run history inside FileFlows) - point this at a real

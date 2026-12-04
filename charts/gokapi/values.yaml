@@ -341,10 +341,6 @@ volumeMounts:
 #   additionalProperties: true
 # @schema
 initContainers:
-  # 1. Render config.json from the ConfigMap plus the OIDC client secret.
-  #
-  # The ConfigMap stays readable in plain git/kubectl get; the secret
-  # only ever exists inside the pod.
   - name: render-config
     image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
     imagePullPolicy: IfNotPresent

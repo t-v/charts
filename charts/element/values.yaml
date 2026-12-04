@@ -10,9 +10,7 @@
 
 # -- The Element Web image. See https://github.com/element-hq/element-web/pkgs/container/element-web.
 #
-# ---------------------------------------------------------------------------
-# ⚠️ ELEMENT_WEB_PORT=8080 IS MANDATORY. THE IMAGE'S OWN DEFAULT IS BROKEN.
-# ---------------------------------------------------------------------------
+# WARNING: ELEMENT_WEB_PORT=8080 IS MANDATORY. THE IMAGE'S OWN DEFAULT IS BROKEN.
 #
 # The image sets ELEMENT_WEB_PORT=80 in its Dockerfile and runs as uid 101
 # (`nginx`), non-root. Those two facts contradict each other: starting the

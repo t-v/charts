@@ -61,7 +61,7 @@
       "type": "object"
     },
     "configMaps": {
-      "description": "beets' own configuration, copied into /config by the job rather than\nmounted directly at BEETSDIR - beets writes state.pickle next to its\nconfig file, and a ConfigMap mount is read-only. Copying it fresh every\nrun also means this values file stays the single source of truth; an\nedit here takes effect on the next scheduled run with no manual step.",
+      "description": "beets' own configuration, copied into /config by the job rather than\nmounted directly at BEETSDIR - beets writes state.pickle next to its\nconfig file, and a ConfigMap mount is read-only. Copying it fresh every\nrun also means this values file stays the single source of truth; an\nedit here takes effect on the next scheduled run with no manual step.\nTwo files: `settings.config.yaml` (beets' own config - see the inline\ncomments there for import/lyrics settings) and\n`scripts.sync-lyrics.py` (projects fetched lyrics onto disk as both\n.lrc sidecars and embedded tags).",
       "properties": {
         "scripts": {
           "properties": {
@@ -319,7 +319,7 @@
       "type": "object"
     },
     "jobs": {
-      "description": "The scheduled job. Disabled by default - a consuming GitOps repo\nwires its own music library volume (`volumes`/`volumeMounts` below are\nempty here on purpose) and schedule through its own values override.\n\nSee `jobs` in the `common` library chart's values for the full shape.",
+      "description": "The scheduled job. Disabled by default - a consuming GitOps repo\nwires its own music library volume (`volumes`/`volumeMounts` below are\nempty here on purpose) and schedule through its own values override.\nRuns daily at 04:20: copies the config, imports new tracks, fetches\nlyrics, then runs the sync script above.\n\nSee `jobs` in the `common` library chart's values for the full shape.",
       "properties": {
         "sync-lyrics": {
           "properties": {

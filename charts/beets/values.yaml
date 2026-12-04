@@ -70,6 +70,11 @@ serviceAccount:
 # config file, and a ConfigMap mount is read-only. Copying it fresh every
 # run also means this values file stays the single source of truth; an
 # edit here takes effect on the next scheduled run with no manual step.
+# Two files: `settings.config.yaml` (beets' own config - see the inline
+# comments there for import/lyrics settings) and
+# `scripts.sync-lyrics.py` (projects fetched lyrics onto disk as both
+# .lrc sidecars and embedded tags).
+# @default -- see values.yaml
 configMaps:
   settings:
     data:
@@ -263,8 +268,11 @@ configMaps:
 # -- The scheduled job. Disabled by default - a consuming GitOps repo
 # wires its own music library volume (`volumes`/`volumeMounts` below are
 # empty here on purpose) and schedule through its own values override.
+# Runs daily at 04:20: copies the config, imports new tracks, fetches
+# lyrics, then runs the sync script above.
 #
 # See `jobs` in the `common` library chart's values for the full shape.
+# @default -- see values.yaml
 jobs:
   sync-lyrics:
     enabled: false
