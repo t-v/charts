@@ -95,10 +95,11 @@ volumes:
     configMap:
       name: matrix-arr-app
 
+# -- Rolls the pod when either the routing or the program changes.
+# Without both of these an edit leaves a GitOps tool reporting Synced
+# while the pod still runs the old code against the old room mapping.
+# @default -- see values.yaml
 podAnnotations:
-  # Rolls the pod when either the routing or the program changes. Without
-  # both of these an edit leaves a GitOps tool reporting Synced while the
-  # pod still runs the old code against the old room mapping.
   checksum/config: '{{ toYaml .Values.appConfig | sha256sum }}'
   checksum/code: '{{ .Files.Get "files/matrix_arr.py" | sha256sum }}'
 
@@ -155,6 +156,11 @@ resources:
 # the senders below it actually runs.
 # --------------------------------------------------------------------------- #
 #
+# -- Rendered to /app/config.json. Presentation and routing only - which
+# event types to react to, which room each goes to, and how each field
+# is styled - kept out of the Python program entirely. See the inline
+# comments below for the shape of `events` and `routes`.
+# @default -- see values.yaml
 # @schema
 # additionalProperties: true
 # @schema
@@ -289,7 +295,8 @@ appConfig:
   # VALUES are HTML-escaped unless passed through |raw. Only derived values
   # built by the program - {_.links|raw} - should ever use it. A release title
   # containing & or < would otherwise corrupt the message.
-  # ------------------------------------------------------------------------ #
+  # -- see the comment block above for the shape of each event entry
+  # @default -- see values.yaml
   events:
     Grab:
       color: "#5865f2"
