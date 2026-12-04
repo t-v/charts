@@ -54,145 +54,12 @@
     },
     "env": {
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "name": {
-                "default": "NODE_ENV",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "production",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "HOST",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "0.0.0.0",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "PORT",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "3000",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "LOG_LEVEL",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "info",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "TRUST_PROXY",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "false",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "CORS_ORIGIN",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "name": {
-                "default": "IMAGE_CACHE_DIR",
-                "title": "name",
-                "type": "string"
-              },
-              "value": {
-                "default": "/app/data/image-cache",
-                "title": "value",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "value"
-            ],
-            "type": "object"
-          }
-        ],
-        "required": []
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
       },
-      "title": "env",
-      "type": "array"
+      "required": [],
+      "title": "env"
     },
     "extraContainers": {
       "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
@@ -1374,7 +1241,6 @@
     "securityContext",
     "services",
     "ingress",
-    "env",
     "livenessProbe",
     "readinessProbe",
     "startupProbe",

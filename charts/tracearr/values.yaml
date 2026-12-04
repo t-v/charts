@@ -111,6 +111,11 @@ ingress:
   enabled: false
   hosts: []
 
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
 env:
   - name: NODE_ENV
     value: production
