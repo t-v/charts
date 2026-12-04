@@ -809,61 +809,12 @@
       "type": "array"
     },
     "volumes": {
-      "description": "Disabled by default: a consuming GitOps repo supplies its own sealed\nsecrets (signing key, macaroon/form/registration secrets) and appservice\nregistrations through its own values override. See the notes above for\nwhich paths Synapse expects each one at.\n\nWARNING: signing.key is not rotatable, whichever Secret ends up supplying it.\nIt signs every event this server produces; regenerating it invalidates the\nsignature on everything already in the database. Generate it ONCE, seal\nit, and treat losing it as losing the homeserver.",
+      "description": "Disabled by default: a consuming GitOps repo supplies its own sealed\nsecrets (signing key, macaroon/form/registration secrets) and appservice\nregistrations through its own values override. See the notes above for\nwhich paths Synapse expects each one at.\n\nWARNING: signing.key is not rotatable, whichever Secret ends up supplying it.\nIt signs every event this server produces; regenerating it invalidates the\nsignature on everything already in the database. Generate it ONCE, seal\nit, and treat losing it as losing the homeserver.\n",
       "items": {
-        "anyOf": [
-          {
-            "properties": {
-              "configMap": {
-                "properties": {
-                  "name": {
-                    "default": "synapse-config",
-                    "title": "name",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "title": "configMap",
-                "type": "object"
-              },
-              "name": {
-                "default": "config",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "configMap"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "emptyDir": {
-                "required": [],
-                "title": "emptyDir",
-                "type": "object"
-              },
-              "name": {
-                "default": "conf-rendered",
-                "title": "name",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "emptyDir"
-            ],
-            "type": "object"
-          }
-        ],
         "required": []
       },
-      "title": "volumes",
-      "type": "array"
+      "required": [],
+      "title": "volumes"
     }
   },
   "required": [
@@ -876,7 +827,6 @@
     "ingress",
     "configMaps",
     "postgres",
-    "volumes",
     "volumeMounts",
     "persistence",
     "podSecurityContext",

@@ -765,6 +765,11 @@ env:
 # It signs every event this server produces; regenerating it invalidates the
 # signature on everything already in the database. Generate it ONCE, seal
 # it, and treat losing it as losing the homeserver.
+#
+# @schema
+# items:
+#   required: []
+# @schema
 volumes:
   - name: config
     configMap:
