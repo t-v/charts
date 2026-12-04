@@ -6,7 +6,7 @@ type: application
 
 # Owned by the release pipeline (.github/workflows/release.yml) - never bump
 # this by hand. See scripts/bump-versions.sh.
-version: 1.0.0
+version: 1.0.1
 
 # Upstream has NO releases and NO tags - it is an archived repository, so
 # there is no version number to pin. The short form of the commit actually
