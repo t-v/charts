@@ -44,10 +44,11 @@ replicaCount: 1
 # briefly need two pods to mount it, and the second would never start.
 strategyType: Recreate
 
+# -- Rolls the pod when config.json changes. It is rendered by an init
+# container, so without this a config-only edit syncs and changes
+# nothing.
+# @default -- see values.yaml
 podAnnotations:
-  # Rolls the pod when config.json changes. It is rendered by an init
-  # container, so without this a config-only edit syncs and changes
-  # nothing.
   checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
   # ⚠️ BUMP THIS BY HAND WHENEVER the OIDC client-secret Secret is
   # re-sealed/rotated. The init container reads the client secret through
@@ -326,9 +327,14 @@ volumeMounts:
   - name: config
     mountPath: /app/config
 
-# Both init containers use the app image itself: it is Alpine with
+# -- Both init containers use the app image itself: it is Alpine with
 # busybox (sh, sed, tr, head), which is all they need, and it is already
-# tracked by an image updater - no extra image to rot.
+# tracked by an image updater - no extra image to rot. The first renders
+# config.json from the ConfigMap plus the OIDC client secret (the
+# ConfigMap stays readable in plain git/kubectl get; the secret only
+# ever exists inside the pod); the second bootstraps the superadmin
+# account on first start.
+# @default -- see values.yaml
 # @schema
 # items:
 #   type: object
@@ -404,10 +410,11 @@ initContainers:
   #
   # A config.json alone is not enough: main() calls checkIfUserExists()
   # and exits "No user found in database. Please run setup first or
-  # create user with --deployment-password" when the database is empty.
-  # --deployment-password is upstream's documented non-interactive path
-  # (docs: Automatic Deployment): it connects the database, creates the
-  # super-admin named by Authentication.Username, and exits 0.
+  # create user with deployment-password" when the database is empty.
+  # The deployment-password flag is upstream's documented
+  # non-interactive path (docs: Automatic Deployment): it connects the
+  # database, creates the super-admin named by Authentication.Username,
+  # and exits 0.
   #
   # The password it sets is never usable - in OIDC mode /login redirects
   # straight to /oauth-login - so a throwaway random value is correct,

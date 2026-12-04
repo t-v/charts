@@ -187,7 +187,7 @@
       "type": "object"
     },
     "initContainers": {
-      "description": "Both init containers use the app image itself: it is Alpine with\nbusybox (sh, sed, tr, head), which is all they need, and it is already\ntracked by an image updater - no extra image to rot.",
+      "description": "Both init containers use the app image itself: it is Alpine with\nbusybox (sh, sed, tr, head), which is all they need, and it is already\ntracked by an image updater - no extra image to rot. The first renders\nconfig.json from the ConfigMap plus the OIDC client secret (the\nConfigMap stays readable in plain git/kubectl get; the secret only\never exists inside the pod); the second bootstraps the superadmin\naccount on first start.",
       "items": {
         "additionalProperties": true,
         "required": [],
@@ -382,10 +382,10 @@
       "type": "object"
     },
     "podAnnotations": {
+      "description": "Rolls the pod when config.json changes. It is rendered by an init\ncontainer, so without this a config-only edit syncs and changes\nnothing.",
       "properties": {
         "checksum/config": {
           "default": "{{ toYaml .Values.configMaps | sha256sum }}",
-          "description": "Rolls the pod when config.json changes. It is rendered by an init\ncontainer, so without this a config-only edit syncs and changes\nnothing.",
           "title": "checksum/config",
           "type": "string"
         },
