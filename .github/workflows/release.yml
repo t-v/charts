@@ -34,6 +34,26 @@ permissions:
   contents: write # to push version-bump commits and tags
   packages: write # to push to ghcr.io
 
+# SERIALIZED, and never cancelled. This workflow pushes a version-bump
+# commit to main and creates per-chart git tags, so two runs overlapping is
+# not a wasted-minutes problem, it is a correctness one: the second run's
+# `git push origin HEAD:main` races the first and either rejects as
+# non-fast-forward or tags a commit main has already moved past.
+#
+# cancel-in-progress is deliberately FALSE. A release killed between
+# `git push` and `Tag each released chart` would leave a bumped Chart.yaml
+# on main with no tag for it, and bump-versions.sh walks `git log
+# <last-tag>..HEAD` - so the next run would re-bump from a stale base.
+# Queue, never cancel.
+#
+# Keyed by workflow only, NOT by ref: the whole point is that two different
+# commits on main must not release simultaneously. The prerelease job runs
+# under the same key, which is slightly conservative (it touches no git
+# state) but keeps two pushes to the same OCI repository from interleaving.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 # Same repo-variable source as validate.yml - see the comment there. Both
 # workflows pin to the same HELM_VERSION this way without duplicating it.
 env:

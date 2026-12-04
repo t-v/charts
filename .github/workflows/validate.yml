@@ -28,6 +28,20 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded runs, UNLIKE release.yml which queues them. This
+# workflow pushes nothing and creates no tags, so a run against a commit
+# that has already been replaced has no result worth waiting for.
+#
+# Keyed per ref, so pushing twice to the same PR cancels the first run
+# while leaving other PRs and main alone. On main the key is unique per
+# commit (github.sha), so main runs never cancel each other: release.yml
+# triggers off a COMPLETED validate run via workflow_run, and cancelling a
+# main validate would silently drop the release that should have followed
+# it.
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Tool versions are repository VARIABLES (Settings -> Secrets and variables ->
 # Actions -> Variables), not hardcoded here, so validate.yml and release.yml
 # can never drift apart on which version each one pins. Repo variables are
@@ -225,6 +239,20 @@ jobs:
 
   unittest:
     needs: discover
+    # Gate on `common` actually being in the affected set, instead of
+    # declaring `needs: discover` and then ignoring its output - which is
+    # what this job did before, paying the full cost of resolving and
+    # running the library test suite on every push regardless of whether
+    # anything it exercises had changed.
+    #
+    # Safe because `discover` already errs toward including `common`:
+    # a change under scripts/, .ci/ or .github/workflows/ falls back to the
+    # FULL chart list, and a change to charts/common keeps `common` itself
+    # (the `comm -12` filters against all_charts, which contains it) as well
+    # as adding every dependent. So the only runs skipped here are the ones
+    # where `common` is genuinely untouched and these wrappers could not
+    # produce a different result.
+    if: contains(fromJson(needs.discover.outputs.charts), 'common')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
