@@ -272,15 +272,15 @@ resources:
 autoscaling:
   enabled: false
 
-# ---------------------------------------------------------------------------
-# Health probes
-# ---------------------------------------------------------------------------
+# Health probes.
 #
 # WARNING: `/health` is used, NOT `/`. They are not equivalent - the
 # frontend is served by a catch-all that answers 200 for ANY path, so a
 # probe on `/` cannot distinguish "serving" from "serving a 404". `/health`
 # is a dedicated route in lldap's own source and is the endpoint lldap's
 # own healthcheck hits.
+# -- Health probes. See the comment above for why `/health`, not `/`.
+# @default -- see values.yaml
 startupProbe:
   httpGet:
     path: /health

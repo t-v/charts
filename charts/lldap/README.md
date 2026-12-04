@@ -58,7 +58,7 @@ Kubernetes: `>=1.23.0-0`
 | services.main.ports[1].protocol | string | `"TCP"` |  |
 | services.main.ports[1].targetPort | int | `3890` |  |
 | services.main.type | string | `"ClusterIP"` |  |
-| startupProbe | object | `{"failureThreshold":20,"httpGet":{"path":"/health","port":"http"},"periodSeconds":3,"timeoutSeconds":2}` | -------------------------------------------------------------------------  WARNING: `/health` is used, NOT `/`. They are not equivalent - the frontend is served by a catch-all that answers 200 for ANY path, so a probe on `/` cannot distinguish "serving" from "serving a 404". `/health` is a dedicated route in lldap's own source and is the endpoint lldap's own healthcheck hits. |
+| startupProbe | object | see values.yaml | Health probes. See the comment above for why `/health`, not `/`. |
 | strategyType | string | `"Recreate"` | RWO volume: a second pod cannot attach it while the first holds it, so a RollingUpdate would deadlock waiting for a volume that never detaches. |
 | theme.data | object | `{}` |  |
 | theme.enabled | bool | `false` |  |

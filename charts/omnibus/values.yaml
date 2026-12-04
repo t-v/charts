@@ -142,6 +142,7 @@ env:
   # Left commented since the default above has redis.enabled: false.
   # - name: OMNIBUS_REDIS_URL
   #   value: "redis://<release>-redis.<namespace>.svc.cluster.local:6379/0"
+
   # -- The Rust engine. In Kubernetes both containers share one network
   # namespace, so loopback is correct here where upstream's compose uses the
   # service name `omnibus-engine`. This is also why port 8000 is not in the

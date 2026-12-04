@@ -27,7 +27,7 @@
       "type": "integer"
     },
     "args": {
-      "description": "-------------------------------------------------------------------------\nEntrypoint\n-------------------------------------------------------------------------\n\nWARNING: THE FIRST ARGUMENT MUST BE `run`.\n\nThe image's ENTRYPOINT is /start.py, and its very first line is\n\n    mode = args[1] if len(args) \u003e 1 else \"run\"\n    ...\n    if mode != \"run\": error(\"Unknown execution mode '%s'\" % (mode,))\n\nso passing `--config-path` as the first arg makes start.py treat the FLAG\nas the mode and exit with \"Unknown execution mode '--config-path'\". With no\nargs at all it defaults to `run` but then appends its own\n$SYNAPSE_CONFIG_DIR/homeserver.yaml, which is not where this chart's config\nlives.\n\n`--config-path` may be repeated; later files override earlier top-level\nkeys. The second one is written at startup by the render-db-config\ninitContainer below, because Synapse does NOT interpolate environment\nvariables in its YAML and the CloudNativePG password only exists as an env\nvar.",
+      "description": "Entrypoint.\n\nWARNING: THE FIRST ARGUMENT MUST BE `run`.\n\nThe image's ENTRYPOINT is /start.py, and its very first line is\n\n    mode = args[1] if len(args) \u003e 1 else \"run\"\n    ...\n    if mode != \"run\": error(\"Unknown execution mode '%s'\" % (mode,))\n\nso passing `--config-path` as the first arg makes start.py treat the FLAG\nas the mode and exit with \"Unknown execution mode '--config-path'\". With no\nargs at all it defaults to `run` but then appends its own\n$SYNAPSE_CONFIG_DIR/homeserver.yaml, which is not where this chart's config\nlives.\n\n`--config-path` may be repeated; later files override earlier top-level\nkeys. The second one is written at startup by the render-db-config\ninitContainer below, because Synapse does NOT interpolate environment\nvariables in its YAML and the CloudNativePG password only exists as an env\nvar.\nEntrypoint arguments. See the comment above for why `run` must come\nfirst and why `--config-path` is repeated.",
       "items": {
         "anyOf": [
           {
@@ -79,7 +79,7 @@
       "type": "object"
     },
     "configMaps": {
-      "description": "-------------------------------------------------------------------------\nConfig\n-------------------------------------------------------------------------\n\nRendered by common.configmaps into ConfigMap `\u003cfullname\u003e-config` and\nmounted at /conf. NOTE: common.configmaps does NOT run its data through\n`tpl` - it is a plain `toYaml` - so any Jinja-looking text in a replacement\nhomeserver.yaml passes through to Synapse untouched and needs no Helm\nescaping.\n\nNO SECRET APPEARS HERE. Synapse supports a `*_path` variant of every secret\noption, so each one is read from a file in a sealed Secret mounted at\n/secrets instead of being inlined into a ConfigMap that anyone with `get\nconfigmap` can read.",
+      "description": "Config.\n\nRendered by common.configmaps into ConfigMap `\u003cfullname\u003e-config` and\nmounted at /conf. NOTE: common.configmaps does NOT run its data through\n`tpl` - it is a plain `toYaml` - so any Jinja-looking text in a replacement\nhomeserver.yaml passes through to Synapse untouched and needs no Helm\nescaping.\n\nNO SECRET APPEARS HERE. Synapse supports a `*_path` variant of every secret\noption, so each one is read from a file in a sealed Secret mounted at\n/secrets instead of being inlined into a ConfigMap that anyone with `get\nconfigmap` can read.\n\nThe full homeserver.yaml. See the inline comments in the source\nfile for the reasoning behind each setting.",
       "properties": {
         "config": {
           "properties": {
@@ -246,7 +246,7 @@
       "type": "object"
     },
     "initContainers": {
-      "description": "-------------------------------------------------------------------------\nRendering the database config\n-------------------------------------------------------------------------\n\nWARNING: WHY THIS INITCONTAINER EXISTS AND CANNOT BE REPLACED BY ENV VARS.\n\nSynapse reads plain YAML and does NOT expand environment variables in it.\nCloudNativePG, by design, only ever publishes the password as a Secret - it\nis generated, rotatable, and deliberately not knowable at render time. So\n`common.postgresEnv` cannot wire the two together the way it does for most\nother apps: there is no point in the config file where an env var can be\nreferenced.\n\nThe image has python3 and sed but NO envsubst, NO jq and NO gomplate, so\nthe rendering is done in Python with yaml.safe_dump. That is not a\nstylistic choice: safe_dump quotes and escapes the password correctly\nwhatever CNPG generated, whereas a printf/heredoc would corrupt any\npassword containing a quote, a backslash or a leading `%`.\n",
+      "description": "Rendering the database config.\n\nWARNING: WHY THIS INITCONTAINER EXISTS AND CANNOT BE REPLACED BY ENV VARS.\n\nSynapse reads plain YAML and does NOT expand environment variables in it.\nCloudNativePG, by design, only ever publishes the password as a Secret - it\nis generated, rotatable, and deliberately not knowable at render time. So\n`common.postgresEnv` cannot wire the two together the way it does for most\nother apps: there is no point in the config file where an env var can be\nreferenced.\n\nThe image has python3 and sed but NO envsubst, NO jq and NO gomplate, so\nthe rendering is done in Python with yaml.safe_dump. That is not a\nstylistic choice: safe_dump quotes and escapes the password correctly\nwhatever CNPG generated, whereas a printf/heredoc would corrupt any\npassword containing a quote, a backslash or a leading `%`.\n\nA single init container that renders the CNPG-generated password\ninto Synapse's database config before the main container starts. See\nthe comment above for why this cannot be an env var instead.",
       "items": {
         "additionalProperties": true,
         "required": [],
@@ -421,7 +421,7 @@
       "type": "object"
     },
     "postgres": {
-      "description": "-------------------------------------------------------------------------\nDatabase - CloudNativePG\n-------------------------------------------------------------------------\n\nDisabled by default. common.postgres creates Cluster `\u003cfullname\u003e-db` and\nCNPG publishes the credentials as Secret `\u003cfullname\u003e-db-app`. They are\nnever written down here.",
+      "description": "Database (CloudNativePG). Disabled by default. common.postgres\ncreates Cluster `\u003cfullname\u003e-db` and CNPG publishes the credentials as\nSecret `\u003cfullname\u003e-db-app`. They are never written down here.",
       "properties": {
         "database": {
           "default": "synapse",
@@ -560,7 +560,7 @@
     },
     "replicaCount": {
       "default": 1,
-      "description": "WARNING: MAINTENANCE SWITCH - 0 MEANS THE HOMESERVER IS DOWN.\n\nSet to 0 ONLY for a planned migration, and put it back to 1 immediately\nafter - this is the recommended way to stop this app without deleting it.\n\nThis depends on charts/common rendering `replicas:` with a real nil test\nrather than Helm's `default`, which fires on 0 because 0 is an empty\nvalue. Re-verify after touching either file, because the failure is\ncompletely silent:\n\n    helm template synapse . --set replicaCount=0 | grep -A1 '^spec:'",
+      "description": "WARNING: MAINTENANCE SWITCH - 0 MEANS THE HOMESERVER IS DOWN.\n\nSet to 0 ONLY for a planned migration, and put it back to 1 immediately\nafter - this is the recommended way to stop this app without deleting it.\n\nThis depends on charts/common rendering `replicas:` with a real nil test\nrather than Helm's `default`, which fires on 0 because 0 is an empty\nvalue. Re-verify after touching either file, because the failure is\ncompletely silent - render with replicaCount=0 and confirm spec.replicas\nis 0, not 1.",
       "title": "replicaCount",
       "type": "integer"
     },

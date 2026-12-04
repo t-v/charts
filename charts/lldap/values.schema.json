@@ -548,7 +548,7 @@
       "type": "object"
     },
     "startupProbe": {
-      "description": "-------------------------------------------------------------------------\nHealth probes\n-------------------------------------------------------------------------\n\nWARNING: `/health` is used, NOT `/`. They are not equivalent - the\nfrontend is served by a catch-all that answers 200 for ANY path, so a\nprobe on `/` cannot distinguish \"serving\" from \"serving a 404\". `/health`\nis a dedicated route in lldap's own source and is the endpoint lldap's\nown healthcheck hits.",
+      "description": "Health probes.\n\nWARNING: `/health` is used, NOT `/`. They are not equivalent - the\nfrontend is served by a catch-all that answers 200 for ANY path, so a\nprobe on `/` cannot distinguish \"serving\" from \"serving a 404\". `/health`\nis a dedicated route in lldap's own source and is the endpoint lldap's\nown healthcheck hits.\nHealth probes. See the comment above for why `/health`, not `/`.",
       "properties": {
         "failureThreshold": {
           "default": 20,

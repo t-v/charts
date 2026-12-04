@@ -80,7 +80,7 @@
     },
     "configMaps": {
       "additionalProperties": true,
-      "description": "-------------------------------------------------------------------------\nconfig.yaml\n-------------------------------------------------------------------------\n\nEverything under configMaps.config.data.config.yaml below is a GENERIC\nstarting point. A consuming GitOps repo overrides the whole block with\nits own real hostnames, homeserver endpoint, upstream OIDC provider (if\nany) and admin_users/registration allowlist through its own values\noverride - none of this has a safe environment-specific default.\n",
+      "description": "config.yaml.\n\nEverything under configMaps.config.data.config.yaml is a GENERIC\nstarting point. A consuming GitOps repo overrides the whole block with\nits own real hostnames, homeserver endpoint, upstream OIDC provider (if\nany) and admin_users/registration allowlist through its own values\noverride - none of this has a safe environment-specific default.",
       "properties": {
         "config": {
           "properties": {
@@ -429,7 +429,7 @@
       "type": "object"
     },
     "postgres": {
-      "description": "-------------------------------------------------------------------------\nDatabase - CloudNativePG\n-------------------------------------------------------------------------\n\nDisabled by default - a consuming GitOps repo should enable this (and\npoint storageClass/backup at real infrastructure) through its own\nvalues override. No C collation requirement: that is a Synapse\nconstraint about byte-order room-state ordering and has no equivalent\nhere.",
+      "description": "Database (CloudNativePG). Disabled by default - a consuming GitOps\nrepo should enable this (and point storageClass/backup at real\ninfrastructure) through its own values override. No C collation\nrequirement: that is a Synapse constraint about byte-order room-state\nordering and has no equivalent here.",
       "properties": {
         "database": {
           "default": "mas",

@@ -401,7 +401,7 @@
       "type": "object"
     },
     "postgres": {
-      "description": "-------------------------------------------------------------------------\ndatabase\n-------------------------------------------------------------------------\n\nDisabled by default. A consuming GitOps repo enables this and supplies its\nown storage class, backup target and resource sizing.\n\nWARNING: TimescaleDB extension/hypertable restore has its own gotchas (UID\nmismatch, Argo deadlock, extension ownership, hidden rows mid-restore) -\ndocument them in the consuming repo before migrating a real database with\nthis chart.",
+      "description": "Database.\n\nDisabled by default. A consuming GitOps repo enables this and supplies its\nown storage class, backup target and resource sizing.\n\nWARNING: TimescaleDB extension/hypertable restore has its own gotchas (UID\nmismatch, Argo deadlock, extension ownership, hidden rows mid-restore) -\ndocument them in the consuming repo before migrating a real database with\nthis chart.\nCloudNativePG, with the TimescaleDB catalog/extensions Tracearr\nneeds. See the comment above for restore gotchas.",
       "properties": {
         "catalog": {
           "properties": {
@@ -817,7 +817,7 @@
       "type": "object"
     },
     "redis": {
-      "description": "-------------------------------------------------------------------------\ncache / job queue\n-------------------------------------------------------------------------\n\nMandatory, not optional caching: Tracearr uses BullMQ for background job\nprocessing, which requires maxmemory-policy noeviction - an evicting Redis\nsilently corrupts job queues. AOF persistence (not RDB) matters because a\nlost job queue means missed stream-start notifications, not just a cold\ncache.\n\nredisConfig.additionalRedisConfig takes a ConfigMap NAME, not inline config\n- the actual directives are rendered into that ConfigMap by\ntemplates/redis-config.yaml.",
+      "description": "Cache / job queue.\n\nMandatory, not optional caching: Tracearr uses BullMQ for background job\nprocessing, which requires maxmemory-policy noeviction - an evicting Redis\nsilently corrupts job queues. AOF persistence (not RDB) matters because a\nlost job queue means missed stream-start notifications, not just a cold\ncache.\n\nredisConfig.additionalRedisConfig takes a ConfigMap NAME, not inline config\n- the actual directives are rendered into that ConfigMap by\ntemplates/redis-config.yaml.\nRedis, tuned for BullMQ (noeviction, AOF). See the comment above.",
       "properties": {
         "enabled": {
           "default": false,

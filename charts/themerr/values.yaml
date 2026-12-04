@@ -183,9 +183,7 @@ persistence:
 volumes: []
 volumeMounts: []
 
-# ---------------------------------------------------------------------------
-# HTTPS ON THE SINGLE PORT, AND WHY THIS SEEDS A CONFIG FILE THE APP OWNS
-# ---------------------------------------------------------------------------
+# HTTPS on the single port, and why this seeds a config file the app owns.
 #
 # Themerr serves the web UI over HTTPS WITH A SELF-SIGNED CERTIFICATE by
 # default (`SSL = True`, section `[Network]`). That is a problem at the
@@ -213,6 +211,9 @@ volumeMounts: []
 #
 #   kubectl -n <namespace> logs deploy/<release> -c seed-config
 #
+# -- Seeds config.ini with SSL disabled on first start only. See the
+# comment above for why there are no env-var overrides instead.
+# @default -- see values.yaml
 # @schema
 # items:
 #   type: object
