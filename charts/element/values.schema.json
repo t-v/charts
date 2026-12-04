@@ -357,6 +357,7 @@
       "type": "object"
     },
     "podAnnotations": {
+      "description": "Rolls the pod when config.json changes. Without this an edit syncs\ncleanly and Argo reports Synced while the running pod still serves the\nold config.",
       "properties": {
         "checksum/config": {
           "default": "{{ toYaml .Values.configMaps | sha256sum }}",
