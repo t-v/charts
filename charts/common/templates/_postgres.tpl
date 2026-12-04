@@ -166,9 +166,46 @@ spec:
   postgresql:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- /*
+    BACKUP: either the in-tree barmanObjectStore (deprecated, REMOVED in
+    CloudNativePG 1.32.0) or the Barman Cloud Plugin. Never both - the
+    operator rejects a Cluster that sets `backup.barmanObjectStore` and names
+    the barman-cloud plugin at the same time.
+
+    `postgres.objectStore.enabled` selects the plugin path. It renders the
+    `plugins:` entry here and a separate ObjectStore CR via
+    `common.postgresObjectStore`; `postgres.backup` is then ignored, and the
+    retention policy moves INTO the ObjectStore (the plugin reads it there,
+    not from the Cluster).
+
+    WARNING: switching an existing Cluster between these two triggers a
+    ROLLING RESTART of every instance. It is a single atomic change - the
+    operator will not let the old and new paths overlap - so WAL archiving
+    briefly has no writer. Schedule it.
+  */}}
+  {{- if $cfg.objectStore }}{{- if $cfg.objectStore.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      {{- /* Exactly one plugin per Cluster may claim the WAL archiver role.
+             Without this the plugin is loaded but archives nothing, and the
+             cluster reports healthy while its WAL piles up on disk. */}}
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $cfg.objectStore.name | default (printf "%s-db-store" (include "common.fullname" .)) }}
+        {{- with $cfg.objectStore.serverName }}
+        {{- /* Only set this to adopt an archive written under a DIFFERENT
+               name. Unset, the plugin uses the Cluster name, which is what
+               the in-tree implementation also did - so an in-place migration
+               keeps writing to the same prefix and existing backups stay
+               reachable. */}}
+        serverName: {{ . }}
+        {{- end }}
+  {{- end }}{{- end }}
+  {{- if not (and $cfg.objectStore $cfg.objectStore.enabled) }}
   {{- with $cfg.backup }}
   backup:
     {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- end }}
 {{- end }}
 {{- end }}
@@ -271,6 +308,62 @@ spec:
 {{- end -}}
 
 {{/*
+ObjectStore for the Barman Cloud Plugin.
+
+The plugin reads its S3 configuration from this CR instead of from the Cluster
+spec, which is the whole point of the split: CloudNativePG REMOVES in-tree
+`spec.backup.barmanObjectStore` in 1.32.0.
+
+`.spec.configuration` takes exactly the same shape as the old
+`barmanObjectStore` block, so a migration is a copy - with ONE exception:
+
+  retentionPolicy moves from the Cluster to the ObjectStore.
+
+In-tree it lived at `spec.backup.retentionPolicy`. Here it is a TOP-LEVEL
+field of the ObjectStore spec, a sibling of `configuration`, not inside it.
+Nested in `configuration` it is silently ignored and nothing is ever pruned.
+
+  postgres:
+    enabled: true
+    objectStore:
+      enabled: true
+      retentionPolicy: "14d"
+      configuration:
+        destinationPath: "s3://cnpg/sonarr/sonarr-db"
+        endpointURL: "http://garage.garage.svc.cluster.local:3900"
+        s3Credentials: { ... }
+
+WARNING: `configuration.serverName` must stay UNSET. It exists only for API
+compatibility with the in-tree type; the plugin's own docs say to leave it
+empty and use the `serverName` PLUGIN PARAMETER on the Cluster instead (see
+postgres.objectStore.serverName). Setting it here does not do what it looks
+like it does.
+*/}}
+{{- define "common.postgresObjectStore" -}}
+{{- $cfg := .Values.postgres | default dict -}}
+{{- $os := $cfg.objectStore | default dict -}}
+{{- if and $cfg.enabled $os.enabled -}}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $os.name | default (printf "%s-db-store" (include "common.fullname" .)) }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+spec:
+  configuration:
+    {{- toYaml (required "postgres.objectStore.configuration is required when objectStore.enabled" $os.configuration) | nindent 4 }}
+  {{- /* Top-level, NOT under configuration. See the warning above. */}}
+  {{- with $os.retentionPolicy }}
+  retentionPolicy: {{ . | quote }}
+  {{- end }}
+  {{- with $os.instanceSidecarConfiguration }}
+  instanceSidecarConfiguration:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
 ScheduledBackup for a Cluster with barmanObjectStore configured.
 
 WAL archiving alone is not a backup strategy. Point-in-time recovery replays WAL
@@ -288,7 +381,11 @@ Rendered by common.postgres callers automatically when enabled.
 {{- define "common.postgresScheduledBackup" -}}
 {{- $cfg := .Values.postgres | default dict -}}
 {{- $sb := $cfg.scheduledBackup | default dict -}}
-{{- if and $cfg.enabled $cfg.backup $sb.enabled -}}
+{{- $os := $cfg.objectStore | default dict -}}
+{{- /* A ScheduledBackup needs SOME backup target: either the in-tree block or
+       the plugin's ObjectStore. With neither, it would reference a Cluster
+       that cannot back up and fail on every run. */}}
+{{- if and $cfg.enabled $sb.enabled (or $cfg.backup $os.enabled) -}}
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
@@ -302,6 +399,16 @@ spec:
   backupOwnerReference: self
   cluster:
     name: {{ printf "%s-db" (include "common.fullname" .) }}
+  {{- if $os.enabled }}
+  {{- /* The plugin owns the backup path, so the method must name it. Left as
+         barmanObjectStore against a plugin-backed Cluster, every scheduled
+         run fails - the operator has no in-tree store to write to. */}}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  {{- else }}
   method: barmanObjectStore
+  {{- end }}
 {{- end }}
 {{- end -}}
+

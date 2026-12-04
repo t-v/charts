@@ -1,3 +1,5 @@
+{{ include "common.postgresObjectStore" . }}
+---
 {{ include "common.postgresCatalog" . }}
 ---
 {{ include "common.postgres" . }}
