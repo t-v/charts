@@ -1,0 +1,170 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for suwayomi.
+# This is a YAML-formatted file.
+#
+# Suwayomi Server is a manga reader/downloader server running Mihon
+# (Tachiyomi) extensions. See https://suwayomi.org/.
+#
+# WARNING: `server.authMode` upstream accepts only none/basic_auth/
+# simple_login/ui_login - there is ONE shared username and password, no
+# per-user management, and no OIDC. Plan access control accordingly; a
+# consuming GitOps repo wanting multi-user with real SSO should look at an
+# alternative such as Rensaio instead.
+
+image:
+  repository: ghcr.io/suwayomi/suwayomi-server
+  pullPolicy: IfNotPresent
+  tag: ""
+
+replicaCount: 1
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # -- busybox for the wait-for-postgres initContainer common.deployment
+  # injects from the `dependencies:` entry below, when postgres is used.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 4567
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: a homepage-style widget authenticating with Basic auth will NOT
+# work against AUTH_MODE: ui_login - /api/graphql answers HTTP 200 with a
+# GraphQL "Unauthorized" error body for both authenticated and
+# unauthenticated requests, because ui_login expects a JWT from its own
+# login mutation instead.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  - name: BIND_IP
+    value: "0.0.0.0"
+  - name: BIND_PORT
+    value: "4567"
+  - name: AUTH_MODE
+    value: "ui_login"
+  # -- Disabled/placeholder by default - a consuming GitOps repo wires this
+  # at its own sealed credential.
+  - name: AUTH_USERNAME
+    value: "admin"
+  - name: AUTH_PASSWORD
+    value: "CHANGEME"
+
+# -- Secret configuration, keyed by secret name. Empty by default - a
+# consuming GitOps repo sealing its own auth credential adds an entry
+# here, or more commonly manages it entirely outside this chart (as a
+# SealedSecret in its own manifests) and only references it by name from
+# `env` above.
+secrets: {}
+  # -- Postgres is optional upstream (SQLite is the default); disabled here
+  # to match. Set DATABASE_TYPE: POSTGRESQL plus the four DATABASE_* vars
+  # below, and enable the matching `dependencies:` wait, to use it.
+  # - name: DATABASE_TYPE
+  #   value: "POSTGRESQL"
+  # - name: DATABASE_URL
+  #   value: "postgresql://<fullname>-db-rw:5432/<dbname>"
+  # - name: DATABASE_USERNAME
+  #   valueFrom:
+  #     secretKeyRef:
+  #       name: <fullname>-db-app
+  #       key: username
+  # - name: DATABASE_PASSWORD
+  #     valueFrom:
+  #       secretKeyRef:
+  #         name: <fullname>-db-app
+  #         key: password
+
+# -- Block startup until Postgres answers, when postgres is in use - see
+# the `env` comment above. Empty by default since postgres is optional
+# here (SQLite is upstream's own default).
+dependencies: []
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own media shares here through its own values override.
+volumes: []
+volumeMounts: []
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 99
+  runAsGroup: 100
+  fsGroup: 100
+securityContext:
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  runAsUser: 99
+  runAsGroup: 100
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 90
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 6
+
+# -- Config storage (Tachidesk data directory: profiles, thumbnails, the
+# SQLite database if Postgres is not used). Disabled by default - a
+# consuming GitOps repo should promote this to real persistent storage
+# through its own values override.
+persistence:
+  config:
+    enabled: false
+    mountPath: "/home/suwayomi/.local/share/Tachidesk"
+
+serviceAccount:
+  create: true
+  automount: false
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+# -- Must stay disabled: single writer on its data directory and typically
+# a shared library mount.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
