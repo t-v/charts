@@ -1,0 +1,202 @@
+suite: sonarr postgres backup paths
+templates:
+  - templates/postgres.yaml
+# NOTE: helm orders rendered documents by kind, NOT by the order the includes
+# appear in the template. Every assert below therefore selects its document by
+# kind/name rather than by index - an index here silently drifts the moment a
+# chart gains or loses a resource.
+tests:
+  # ---------------------------------------------------------------- in-tree
+  - it: keeps the in-tree backup block when objectStore is absent
+    set:
+      postgres:
+        enabled: true
+        backup:
+          barmanObjectStore:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+          retentionPolicy: 14d
+    asserts:
+      - equal:
+          path: spec.backup.barmanObjectStore.destinationPath
+          value: s3://cnpg/sonarr/sonarr-db
+        documentSelector: &cluster
+          path: kind
+          value: Cluster
+      - notExists:
+          path: spec.plugins
+        documentSelector: *cluster
+
+  - it: uses method barmanObjectStore for the in-tree ScheduledBackup
+    set:
+      postgres:
+        enabled: true
+        backup:
+          barmanObjectStore:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+        scheduledBackup:
+          enabled: true
+    asserts:
+      - equal:
+          path: spec.method
+          value: barmanObjectStore
+        documentSelector: &sb
+          path: kind
+          value: ScheduledBackup
+      - notExists:
+          path: spec.pluginConfiguration
+        documentSelector: *sb
+
+  - it: renders no ObjectStore on the in-tree path
+    set:
+      postgres:
+        enabled: true
+        backup:
+          barmanObjectStore:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Cluster
+
+  # ----------------------------------------------------------------- plugin
+  - it: renders an ObjectStore and drops the in-tree block when enabled
+    set:
+      postgres:
+        enabled: true
+        backup:
+          barmanObjectStore:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+          retentionPolicy: 14d
+        objectStore:
+          enabled: true
+          retentionPolicy: 14d
+          configuration:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+            endpointURL: http://garage.garage.svc.cluster.local:3900
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-sonarr-db-store
+        documentSelector: &store
+          path: kind
+          value: ObjectStore
+      - equal:
+          path: spec.configuration.destinationPath
+          value: s3://cnpg/sonarr/sonarr-db
+        documentSelector: *store
+      # retentionPolicy is a SIBLING of configuration, never inside it.
+      # Nested, the plugin ignores it and nothing is ever pruned.
+      - equal:
+          path: spec.retentionPolicy
+          value: "14d"
+        documentSelector: *store
+      - notExists:
+          path: spec.configuration.retentionPolicy
+        documentSelector: *store
+      # The Cluster must NOT carry both paths - the operator rejects a spec
+      # that sets barmanObjectStore and names the plugin together.
+      - notExists:
+          path: spec.backup
+        documentSelector: *cluster
+
+  - it: names the plugin as WAL archiver on the Cluster
+    set:
+      postgres:
+        enabled: true
+        objectStore:
+          enabled: true
+          configuration:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+    asserts:
+      - equal:
+          path: spec.plugins[0].name
+          value: barman-cloud.cloudnative-pg.io
+        documentSelector: *cluster
+      # Without isWALArchiver the plugin loads but archives nothing, and the
+      # cluster still reports healthy while WAL accumulates on disk.
+      - equal:
+          path: spec.plugins[0].isWALArchiver
+          value: true
+        documentSelector: *cluster
+      - equal:
+          path: spec.plugins[0].parameters.barmanObjectName
+          value: RELEASE-NAME-sonarr-db-store
+        documentSelector: *cluster
+      # Unset serverName means the plugin defaults to the Cluster name, which
+      # is exactly what in-tree did - so an in-place migration keeps writing
+      # to the same prefix and existing backups stay reachable.
+      - notExists:
+          path: spec.plugins[0].parameters.serverName
+        documentSelector: *cluster
+
+  - it: switches the ScheduledBackup to the plugin method
+    set:
+      postgres:
+        enabled: true
+        objectStore:
+          enabled: true
+          configuration:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+        scheduledBackup:
+          enabled: true
+    asserts:
+      - equal:
+          path: spec.method
+          value: plugin
+        documentSelector: *sb
+      - equal:
+          path: spec.pluginConfiguration.name
+          value: barman-cloud.cloudnative-pg.io
+        documentSelector: *sb
+
+  - it: honours an explicit store name and serverName
+    set:
+      postgres:
+        enabled: true
+        objectStore:
+          enabled: true
+          name: shared-store
+          serverName: legacy-sonarr
+          configuration:
+            destinationPath: s3://cnpg/shared
+    asserts:
+      - equal:
+          path: metadata.name
+          value: shared-store
+        documentSelector: *store
+      - equal:
+          path: spec.plugins[0].parameters.barmanObjectName
+          value: shared-store
+        documentSelector: *cluster
+      - equal:
+          path: spec.plugins[0].parameters.serverName
+          value: legacy-sonarr
+        documentSelector: *cluster
+
+  # ------------------------------------------------------------------ guards
+  - it: renders no ObjectStore when postgres itself is disabled
+    set:
+      postgres:
+        enabled: false
+        objectStore:
+          enabled: true
+          configuration:
+            destinationPath: s3://cnpg/sonarr/sonarr-db
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no ScheduledBackup when there is no backup target at all
+    set:
+      postgres:
+        enabled: true
+        scheduledBackup:
+          enabled: true
+    asserts:
+      # Only the Cluster. A ScheduledBackup here would reference a Cluster
+      # that cannot back up, and fail on every run.
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Cluster
