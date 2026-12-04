@@ -16,7 +16,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/metio/matrix-alertmanager-receiver:latest@sha256:1a60b8dbd382e3b4efaa1e973c158582fc1ad626997596925e15c7993544ee8a
+          value: metio/matrix-alertmanager-receiver:latest@sha256:1a60b8dbd382e3b4efaa1e973c158582fc1ad626997596925e15c7993544ee8a
 
   - it: probes /metrics rather than /alerts, since /alerts only answers an authenticated POST
     asserts:

@@ -147,7 +147,7 @@
       "type": "boolean"
     },
     "image": {
-      "description": "The image. See https://hub.docker.com/r/metio/matrix-alertmanager-receiver.",
+      "description": "The image. Docker Hub only - upstream does not publish to ghcr.io or\nany other registry. See\nhttps://hub.docker.com/r/metio/matrix-alertmanager-receiver.",
       "properties": {
         "pullPolicy": {
           "default": "IfNotPresent",
@@ -155,7 +155,7 @@
           "type": "string"
         },
         "repository": {
-          "default": "ghcr.io/metio/matrix-alertmanager-receiver",
+          "default": "metio/matrix-alertmanager-receiver",
           "title": "repository",
           "type": "string"
         },

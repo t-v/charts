@@ -7,9 +7,11 @@
 # mapping so Alertmanager's own config can carry readable labels instead
 # of opaque room IDs.
 
-# -- The image. See https://hub.docker.com/r/metio/matrix-alertmanager-receiver.
+# -- The image. Docker Hub only - upstream does not publish to ghcr.io or
+# any other registry. See
+# https://hub.docker.com/r/metio/matrix-alertmanager-receiver.
 image:
-  repository: ghcr.io/metio/matrix-alertmanager-receiver
+  repository: metio/matrix-alertmanager-receiver
   pullPolicy: IfNotPresent
   tag: ""
 

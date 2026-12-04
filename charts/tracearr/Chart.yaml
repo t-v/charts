@@ -36,7 +36,7 @@ maintainers:
     url: https://github.com/t-v
 
 annotations:
-  artifacthub.io/category: monitoring
+  artifacthub.io/category: monitoring-logging
   artifacthub.io/license: AGPL-3.0
 
 # A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
