@@ -1,0 +1,300 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for Rensaio.
+# This is a YAML-formatted file.
+#
+# Rensaio (https://github.com/maxpiva/Rensaio) is a .NET fork of Kaizoku. It
+# manages a local manga library and downloads into it from Mihon/Tachiyomi
+# Android extensions, which it runs through the Suwayomi team's Java/Android
+# bridge re-hosted on .NET via IKVM, with JCEF in place of KCEF.
+#
+# Its main distinguishing feature among self-hosted manga library tools is
+# native OpenID Connect - Suwayomi (the project this often replaces) has only
+# a single shared username/password and no OIDC roadmap.
+
+# -- The Rensaio image. See https://hub.docker.com/r/maxpiva/rensaio/tags -
+# Docker Hub publishes only `latest` for this image (amd64+arm64), so an
+# Argo CD Image Updater digest pin is the only way to get a real pin.
+image:
+  repository: mirror.gcr.io/maxpiva/rensaio
+  pullPolicy: IfNotPresent
+  tag: ""
+
+replicaCount: 1
+# -- One container, one SQLite database on /config and one library on
+# /series. A rolling update would briefly run two pods against all three.
+strategyType: Recreate
+
+# -- WARNING: bump this by hand whenever the OIDC client secret is
+# rotated, if `Oidc__ClientSecret` below is wired to a secretKeyRef.
+# secretKeyRef env vars are resolved exactly ONCE, at container start -
+# re-sealing a secret updates the Secret object, but the running pod keeps
+# serving the OLD value forever until something else restarts it. The only
+# symptom is `invalid_client` at the token endpoint, which looks like an
+# IdP misconfiguration rather than a stale pod.
+podAnnotations: {}
+# sin.ipv64.de/credential-generation: "1"
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      # The ONLY port. The UI, the REST API, the OPDS server and the MCP
+      # server are all served from it.
+      - name: http
+        port: 9833
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: do NOT put an auth proxy (Authelia ExtAuthz or similar) on this
+# route. Rensaio serves an OPDS server and an MCP server on per-user random
+# paths (e.g. /door-pebble and /door-pebble/mcp) for reader apps and LLM
+# tooling - those are machine clients, and a forward-auth 302 to a login
+# portal breaks them exactly like it would break ntfy or floppy's API. OIDC
+# below is the auth layer; stacking ExtAuthz on top means logging in twice
+# while breaking every non-browser client.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- readiness IS httpGet: this app is a .NET backend serving its own
+# bundle, not a Next.js/SPA server with a blanket catch-all, so a 200 here
+# is a real signal the HTTP pipeline answers.
+#
+# WARNING: liveness stays tcpSocket ON PURPOSE. This app runs Chromium
+# (jcef) and a JVM bridge, and a RESTART CANNOT FIX a wedged renderer or a
+# long scan - it would only abort work in progress. Withdrawing endpoints
+# (readiness) is cheap and reversible; killing is not.
+livenessProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  failureThreshold: 6
+
+# -- NO DATABASE SERVICE. State is SQLite under /config, alongside
+# settings and a `logs` folder. Do not add a CNPG Cluster or a
+# `dependencies:` wait - there is nothing to wait for.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # -- The entrypoint starts as root, chowns /config, then drops to
+  # PUID:PGID via gosu.
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+  - name: UMASK
+    value: "022"
+  # -- WARNING: MANDATORY ON KUBERNETES. WITHOUT THESE THE APP CRASHES ON
+  # STARTUP.
+  #
+  # Rensaio auto-detects "am I in a container?" and only then defaults its
+  # data directory to /config and its library to /series. THAT DETECTION
+  # CANNOT SUCCEED on Kubernetes. EnvironmentSetup.IsDocker tests exactly
+  # three things, all false under containerd/RKE2 with a cgroup v2
+  # namespace:
+  #
+  #   /.dockerenv exists          -> created by the DOCKER DAEMON specifically
+  #   $container contains a name  -> a Podman/systemd-nspawn convention
+  #   /proc/1/cgroup names a known runtime -> hidden by a cgroup NAMESPACE,
+  #                                           reads literally `0::/`
+  #
+  # So IsDocker is false, ResolveDataDirectory() falls through to .NET's
+  # ApplicationData, HOME is unset in the image, and the path degrades to
+  # the WORKDIR - producing:
+  #
+  #   Unhandled exception. System.UnauthorizedAccessException:
+  #     Access to the path '/app/Rensaio' is denied.
+  #
+  # /app is root-owned and the process has already gosu-dropped privileges,
+  # so it cannot create it.
+  #
+  # WARNING: Do NOT "fix" this by chowning /app, by running as root, or by
+  # adding an emptyDir at /app/Rensaio: all three would make the app write
+  # its database to EPHEMERAL CONTAINER STORAGE while /config sits mounted
+  # and empty. It would start cleanly and lose everything on restart - far
+  # worse than the crash.
+  #
+  # RENSAIO_DATADIR is checked FIRST in ResolveDataDirectory(), before
+  # IsDocker, so it short-circuits the broken detection entirely.
+  - name: RENSAIO_DATADIR
+    value: "/config"
+  # -- Needed for the same reason, and easy to miss because it fails
+  # SILENTLY. WriteToAppSettingsAsync only defaults the library to /series
+  # `if (IsDocker)`, so without this `StorageFolder` is never written to
+  # appsettings.json at all - no crash, just an app that does not know
+  # where its library is.
+  - name: RENSAIO_STORAGEDIR
+    value: "/series"
+  # -- OpenID Connect. Disabled by default; a consuming GitOps repo
+  # enables this against its own IdP. Rensaio's `Oidc` config section maps
+  # to env vars in the `Oidc__Key` form, and env OVERRIDES both
+  # appsettings.json and anything saved from Settings -> Security (the
+  # corresponding Settings fields become read-only) - that is why this is
+  # set here and not left to the UI: Settings lives on the PVC, which is
+  # runtime state a GitOps repo cannot manage.
+  #
+  # PKCE is always used by this app; register it CONFIDENTIAL (public:
+  # false) with a secret at the IdP.
+  - name: Oidc__Enabled
+    value: "false"
+  # - name: Oidc__Issuer
+  #   # WARNING: the provider BASE URL, with NO /.well-known/openid-configuration
+  #   # suffix - Rensaio appends discovery itself.
+  #   value: "https://idp.example.com"
+  # - name: Oidc__ClientId
+  #   value: "rensaio"
+  # - name: Oidc__ClientSecret
+  #   valueFrom:
+  #     secretKeyRef:
+  #       name: rensaio-oidc
+  #       key: client_secret
+  # - name: Oidc__ButtonLabel
+  #   value: "Sign in with SSO"
+  # # Space-separated, and this IS the app's default - stated explicitly so
+  # # a future upstream default change cannot silently drop `groups`, which
+  # # the admin mapping below depends on.
+  # - name: Oidc__Scopes
+  #   value: "openid profile email groups"
+  # - name: Oidc__UsernameClaim
+  #   value: "preferred_username"
+  # - name: Oidc__GroupsClaim
+  #   value: "groups"
+  # # Members of this group get the Admin level on every login.
+  # - name: Oidc__AdminGroup
+  #   value: "admins"
+  # # Level for auto-registered users and for anyone in neither mapped
+  # # group.
+  # - name: Oidc__DefaultLevel
+  #   value: "User"
+  # # Create a Rensaio account on first sign-in when no existing username
+  # # matches. Without this, SSO is refused for everyone who has not
+  # # already been created by hand.
+  # - name: Oidc__AutoRegister
+  #   value: "true"
+  # # WARNING: FALSE ON PURPOSE. `true` hides the username/password form and
+  # # leaves only the SSO button. The Owner account is NEVER linked by SSO
+  # # (upstream: "The Owner account is never linked and always logs in with
+  # # its password"), so the password form is the Owner's ONLY way in.
+  # - name: Oidc__HidePasswordLogin
+  #   value: "false"
+  # # WARNING: FALSE. `true` skips the login page entirely and redirects
+  # # straight to the IdP, which would remove the Owner's only way in if
+  # # OIDC ever breaks - a misconfigured issuer would then be unrecoverable
+  # # through the UI.
+  # - name: Oidc__AutoRedirect
+  #   value: "false"
+  # - name: Oidc__SyncAvatar
+  #   value: "true"
+  # # WARNING: SET EXPLICITLY, not derived. Rensaio otherwise builds the
+  # # callback from the "External Domain" field in Settings -> Security.
+  # # That value lives on the PVC: it is runtime state, nothing commits it,
+  # # and a restored-from-backup or freshly-seeded /config would have it
+  # # empty or wrong - at which point the redirect_uri sent to the IdP stops
+  # # matching the registered one and every login fails with
+  # # `invalid_request`. Pinning it here makes the flow depend only on git.
+  # - name: Oidc__RedirectUri
+  #   value: "https://rensaio.example.com/api/auth/oidc/callback"
+
+# -- The manga library, read-write. Empty by default - a consuming GitOps
+# repo mounts its own share here through its own values override.
+#
+# WARNING: NOTHING ELSE MAY MANAGE THIS SHARE CONCURRENTLY. Rensaio
+# normalises filenames and writes `cover.jpg` and `rensaio.json` into the
+# series folders it owns. Two automation brains renaming the same files is
+# how a library quietly reorganises itself.
+volumes: []
+volumeMounts: []
+
+# -- Config storage - settings, the SQLite database and a `logs` folder.
+# Disabled by default - a consuming GitOps repo should promote this to
+# real persistent storage through its own values override.
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+# -- WARNING: THIS CONTAINER MUST START AS ROOT. DO NOT ADD
+# runAsNonRoot/runAsUser HERE.
+#
+# Rensaio's entrypoint chowns /config and then drops privileges ITSELF via
+# gosu, to the PUID/PGID set in env above. Upstream's own chart ships only
+# `allowPrivilegeEscalation: false` + `privileged: false` for exactly this
+# reason. Forcing a non-root uid means the chown fails and the entrypoint
+# never reaches the application.
+#
+# The uid the process actually ends up running as is therefore PUID:PGID,
+# it is just reached by gosu rather than by the kubelet.
+podSecurityContext: {}
+securityContext:
+  allowPrivilegeEscalation: false
+  privileged: false
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- MEMORY-INTENSIVE, and the limit is deliberately higher than
+# upstream's. Extensions needing a browser context (anti-bot / Cloudflare
+# bypass) spawn Chromium renderer processes (`jcef_helper --type=renderer`)
+# at roughly 80-200 MB each, on top of the .NET host and the IKVM/JVM
+# Android bridge:
+#
+#   .NET + IKVM/JVM + SQLite + static bundle   ~512 MB  (upstream's own request)
+#   CEF browser + GPU + utility processes      ~150-300 MB before any renderer
+#   cefMaxRenderers=4  x  80-200 MB            ~320-800 MB
+#   -------------------------------------------------------------
+#   steady-state worst case                    ~1.6 GB
+#
+# Upstream's 2Gi limit is therefore about 400 MB above the worst case it
+# permits by default - and a memory limit is enforced by an OOM kill, not
+# by back-pressure. Upstream also documents "a short transition window"
+# where live renderers exceed the cap while the watchdog reaps them, so
+# the peak can legitimately sit above that sum. 4Gi is ~2.5x the computed
+# worst case, which buys headroom for that window plus parallel searches
+# and image decode.
+#
+# cefMaxRenderers, cefIdleTimeoutMs and cefWebViewPoolEnabled are Settings
+# -> Server values. They live on the PVC as runtime state and are NOT
+# GitOps-managed. Raising cefMaxRenderers raises the ceiling this limit
+# has to cover: budget ~200 MB per extra renderer.
+#
+# No CPU limit: CFS throttling on a process that spawns Chromium turns a
+# slow scan into a stalled one.
+resources:
+  requests:
+    cpu: 100m
+    memory: 1536Mi
+  limits:
+    memory: 4Gi
+
+# -- Must stay disabled: one SQLite file on NFS, one library.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

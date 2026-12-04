@@ -1,0 +1,33 @@
+suite: rensaio deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:235e8a68c588a2d628f171e61bbd1a347482116d53a275f8476667a83691975d"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.gcr.io/maxpiva/rensaio:latest@sha256:235e8a68c588a2d628f171e61bbd1a347482116d53a275f8476667a83691975d
+
+  - it: does NOT force a non-root uid, since the entrypoint drops privileges itself via gosu
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext.runAsUser
+      - notExists:
+          path: spec.template.spec.securityContext.runAsNonRoot
+
+  - it: uses tcpSocket liveness and httpGet readiness
+    asserts:
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
