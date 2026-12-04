@@ -1,0 +1,67 @@
+{{/*
+The sticker packs, rendered from `.Values.packs.data` and mounted over
+/usr/share/nginx/html/packs in the pod.
+
+NOT common.configmaps. That helper reads `.Values.configMaps.<name>.data`
+too, so this COULD reuse it directly, but staying local keeps the size-check
+`fail` message specific to this chart's own budget rather than a generic one.
+
+NOT `.Files.Glob`, unlike the local chart this was split out of. A PUBLIC
+chart cannot ship anyone's sticker packs bundled inside itself - a consuming
+GitOps repo's own values file has no way to add a file there. So this chart
+takes the pack content directly through `.Values.packs.data`, a map of
+`filename.json` -> the JSON content as a STRING. Same shape the published
+homepage chart needed for its own `images.data` once branding became
+something a public chart could not ship bundled - the only difference is
+this is plain UTF-8 JSON text, so it goes in `data`, not `binaryData`.
+
+WARNING: JSON ONLY. THE PREVIEW IMAGES MUST NOT GO HERE.
+The picker builds every preview URL as a RELATIVE path - `makeThumbnailURL`
+in upstream web/src/index.js returns `packs/thumbnails/<media_id>` - so the
+browser fetches previews from THIS origin, not from the homeserver, and they
+have to exist somewhere under the document root. A ConfigMap cannot hold
+them: a ConfigMap may not exceed ~1 MiB TOTAL measured AFTER encoding, and a
+few hundred stickers of 128px previews is several megabytes. They are
+downloaded at pod start by the `fetch-thumbs` initContainer in values.yaml
+instead, from the homeserver's AUTHENTICATED media endpoint, into an
+emptyDir mounted at packs/thumbnails. That is why this chart needs a Matrix
+access token at all. Do not "simplify" it back into a ConfigMap, and do not
+proxy /_matrix/media through this nginx either - this route commonly has no
+auth proxy in front of it (see the WARNING in values.yaml's `ingress`), so a
+proxy that injects the token would be an unauthenticated read oracle for
+every media id on the homeserver.
+
+WARNING: THE SIZE LIMIT STILL APPLIES. Argo CD applies client-side by
+default, which copies the whole object into the
+kubectl.kubernetes.io/last-applied-configuration annotation - and
+annotations are capped at 256 KiB - so ServerSideApply is set below to get
+the real 1 MiB budget rather than a quarter of it. The check below fails
+the render with a readable message instead of letting the apply fail with
+one about object size.
+*/}}
+{{- $bytes := 0 }}
+{{- range $name, $content := .Values.packs.data }}
+{{- $bytes = add $bytes (len $content) }}
+{{- end }}
+{{- if gt (int $bytes) 943718 }}
+{{- fail (printf "packs.data is %d bytes, over 90%% of the 1 MiB ConfigMap budget. Drop a pack." (int $bytes)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-packs
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+  annotations:
+    # See the size note above: without this Argo CD applies client-side and the
+    # usable budget collapses from 1 MiB to the 256 KiB annotation cap, which
+    # surfaces as a misleading "metadata.annotations: Too long" error that does
+    # not mention the ConfigMap at all. Scoped to this one resource on purpose.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+data:
+  {{- /* Pack metadata. index.json is the entry point the picker loads first;
+         one further <packname>.json per pack sits beside it. */}}
+  {{- range $name, $content := .Values.packs.data }}
+  {{ $name }}: |-
+    {{- $content | trimSuffix "\n" | nindent 4 }}
+  {{- end }}
