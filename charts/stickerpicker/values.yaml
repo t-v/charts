@@ -1,0 +1,381 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for stickerpicker.
+# This is a YAML-formatted file.
+#
+# maunium/stickerpicker - a STATIC web app that Element loads as a Matrix
+# widget, giving users custom sticker packs. There is no server side: the
+# page talks to the homeserver through the widget API in the parent frame,
+# and the only thing this deployment does is hand out HTML, JS, CSS, the
+# pack metadata and the thumbnails.
+#
+# WARNING: UPSTREAM IS ARCHIVED (the pinned commit is literally "Mark as
+# unmaintained"). It still works - it is ~1500 lines of ES modules with no
+# build step and no dependencies beyond a vendored preact - but nothing
+# will ever be fixed upstream. That is the reason the commit below is
+# pinned rather than tracked.
+#
+# WARNING: THERE IS NO USABLE UPSTREAM IMAGE. The only one published,
+# ghcr.io/msrd0/stickerpicker, requires an S3 backend and was last touched
+# years ago. So this chart serves the files out of an unprivileged nginx
+# and fetches the assets at pod start (see initContainers).
+#
+# WARNING: THE GIPHY TAB SHOULD STAY OFF in a consumer's packs - see
+# packs/index.json in upstream, `"giphy_api_key": ""`. Upstream enables it
+# by default using maunium's own hard-coded key, which talks to third
+# parties from the user's browser and can trip a homeserver's federation
+# allowlist on the resulting mxc:// media reference.
+
+replicaCount: 1
+image:
+  # Plain nginx, unprivileged variant: it listens on 8080 rather than 80 and
+  # runs as uid 101, so no NET_BIND_SERVICE and no root in the pod.
+  repository: mirror.gcr.io/nginxinc/nginx-unprivileged
+  pullPolicy: IfNotPresent
+  # https://hub.docker.com/r/nginxinc/nginx-unprivileged/tags
+  #
+  # PINNED to a minor line on purpose, unlike most charts here. This nginx
+  # is not the app - it is the thing that serves the app's assets, and
+  # there is no upside to discovering a major nginx behaviour change
+  # (default MIME handling, HTTP/3, config syntax) during an unattended
+  # restart of a widget. Argo CD Image Updater still moves the DIGEST
+  # within the pinned minor line, so security fixes land; the minor line
+  # does not move without a human.
+  tag: "1.29-alpine"
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+#
+# Both of these are BUILD TOOLING, not the app: this pod assembles its own
+# document root at startup.
+extraImages:
+  # -- git, for the clone-picker initContainer. The COMMIT it checks out is
+  # pinned separately and deliberately - see the comment there; this only
+  # tracks the git client used to fetch it.
+  clonePicker:
+    repository: mirror.gcr.io/alpine/git
+    tag: "v2.54.0"
+  # -- python, for the fetch-thumbs initContainer. Stdlib only (urllib,
+  # json), so the interpreter minor version is free to move.
+  fetchThumbs:
+    repository: mirror.gcr.io/library/python
+    tag: "3.15-alpine"
+
+# -- The served content is rebuilt from scratch into an emptyDir on every
+# start, so two pods briefly overlapping is harmless.
+strategyType: RollingUpdate
+
+services:
+  main:
+    type: ClusterIP
+    ports:
+      - name: http
+        # nginx-unprivileged's default server listens on 8080, NOT 80.
+        port: 8080
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: DO NOT PUT AN AUTH PROXY IN FRONT OF THIS ROUTE.
+#
+# WHY IT CANNOT WORK. This page is loaded by Element as a CROSS-ORIGIN
+# IFRAME (a Matrix widget, sandboxed). A forward-auth redirect to a login
+# portal cannot complete inside a sandboxed frame - the portal would
+# either be refused framing or render a login form the user cannot see,
+# and the session cookie it tried to set would be a third-party cookie
+# that Chrome and Safari block outright. The visible symptom is a blank
+# sticker drawer, with nothing in any log that names the cause. The same
+# reasoning applies to OIDC: there is no server here to hold a session,
+# and the app has no notion of logging in.
+#
+# WHY IT IS ACCEPTABLE. Nothing secret is served. The content is the
+# upstream static files (public on GitHub) plus `packs/*.json` and the
+# preview thumbnails the `fetch-thumbs` initContainer downloads - metadata
+# and preview images for stickers a consumer deliberately chose to
+# publish. The Matrix token that initContainer uses is NOT in the nginx
+# container and is never reachable over HTTP - only the images it already
+# fetched are. The stickers themselves are ordinary Matrix media and stay
+# behind the homeserver's authenticated media; this origin never serves
+# them.
+#
+# WARNING: Nothing must set X-Frame-Options or a CSP frame-ancestors on
+# this route either - Element has to be able to frame it.
+#
+# No homepage tile annotations make sense here: this URL is not something
+# a human visits, it is only ever loaded by Element.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- nginx answers / from the emptyDir the init container filled. If the
+# clone failed the directory is empty and nginx returns 403, which is
+# exactly the "do not send traffic here" signal wanted.
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+# -- No postgres, no redis, no persistence. Every byte served is either
+# cloned at start or comes from the ConfigMap, so there is no state to
+# keep and a pod can be destroyed at any moment without losing anything.
+volumes:
+  # -- The document root. emptyDir rather than a PVC precisely so that a
+  # restart re-derives the content from the pinned commit instead of
+  # accumulating whatever a previous image version happened to leave
+  # behind.
+  - name: html
+    emptyDir: {}
+  # -- Pack metadata, from `.Values.packs.data` via templates/packs-configmap.yaml.
+  # Mounted OVER the packs/ directory that the upstream checkout also
+  # contains (it ships an example index.json), so this chart's own packs
+  # are what the picker sees.
+  - name: packs
+    configMap:
+      name: stickerpicker-packs
+  # -- The preview images. NOT a ConfigMap - see the header of
+  # templates/packs-configmap.yaml. The fetch-thumbs initContainer below
+  # fills this at pod start, which also means previews are rebuilt from
+  # the homeserver on every roll and can never drift out of step with the
+  # pack JSON next to them.
+  - name: pack-thumbs
+    emptyDir: {}
+volumeMounts:
+  - name: html
+    mountPath: /usr/share/nginx/html
+  # -- Nested inside the mount above. Kubernetes sorts mounts by path
+  # depth, so the ConfigMap lands on top of the cloned packs/ directory
+  # rather than being hidden by it.
+  - name: packs
+    mountPath: /usr/share/nginx/html/packs
+    readOnly: true
+  # -- NOT readOnly: fetch-thumbs writes into it. Nested one level deeper
+  # than the packs mount above, which is what keeps it visible - a
+  # ConfigMap mount would otherwise hide any subdirectory of itself.
+  - name: pack-thumbs
+    mountPath: /usr/share/nginx/html/packs/thumbnails
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  # -- Fetch the picker's static assets. They are NOT vendored into this
+  # chart: they are ~20 files of upstream JavaScript this chart does not
+  # modify, and copying them here would mean carrying a fork with no
+  # intention of maintaining it.
+  #
+  #   source: https://github.com/maunium/stickerpicker
+  #   commit: c4ac072dd33ae5c89144d0222103786c8d8c1ba4  ("Mark as unmaintained")
+  #
+  # WARNING: PINNED TO A COMMIT, NOT A BRANCH. A branch would mean the
+  # bytes served could change on any pod restart - a node drain silently
+  # shipping different JavaScript, with no git commit here to explain it
+  # and nothing to roll back to. The repository is archived, so this
+  # commit will never move; keep it in step with appVersion in Chart.yaml.
+  #
+  # WARNING: This makes pod start depend on github.com being reachable.
+  # Accepted: the failure mode is a pod stuck in Init with a readable git
+  # error, it affects only the sticker drawer, and nothing else depends on
+  # it.
+  - name: clone-picker
+    image: '{{ include "common.imageRef" (dict "ctx" $ "key" "clonePicker") }}'
+    # alpine/git's ENTRYPOINT is `git`; `command` overrides it so the shell runs.
+    command: ["sh", "-c"]
+    args:
+      - |
+        set -e
+        git clone --depth 1 https://github.com/maunium/stickerpicker /tmp/src
+        cd /tmp/src
+        git fetch --depth 1 origin c4ac072dd33ae5c89144d0222103786c8d8c1ba4
+        git checkout c4ac072dd33ae5c89144d0222103786c8d8c1ba4
+        cp -r web/. /usr/share/nginx/html/
+        echo "served commit:"
+        git rev-parse HEAD
+        ls -1 /usr/share/nginx/html/
+    volumeMounts:
+      - name: html
+        mountPath: /usr/share/nginx/html
+    resources:
+      requests:
+        cpu: 50m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+  # -- Build the preview grid. The pack JSON only ever carries mxc:// URLs,
+  # while the picker asks this origin for `packs/thumbnails/<media_id>`,
+  # so something has to turn one into the other - this is that something.
+  #
+  # WARNING: WHY A TOKEN IS UNAVOIDABLE. A homeserver implementing MSC3916
+  # serves authenticated media only - the legacy unauthenticated endpoints
+  # are frozen and answer 404 - so the anonymous fetch this used to be
+  # cannot be revived. The replacement endpoint needs a bearer token. It
+  # should belong to a plain, non-admin bot account whose only power is
+  # reading media, and it never leaves the pod: the token is used by this
+  # initContainer and is not present in the nginx container at all.
+  #
+  # WARNING: TALK TO THE HOMESERVER'S CLUSTER-INTERNAL SERVICE, NOT A
+  # PUBLIC NAME. Going out through a public hostname would hairpin through
+  # a gateway and make pod start depend on external DNS and a public
+  # certificate.
+  #
+  # Failures of individual stickers are tolerated (one broken preview),
+  # but a run in which NOTHING downloaded is fatal - that is a dead token
+  # or a dead homeserver, and failing here is far easier to diagnose than
+  # a silently empty drawer.
+  - name: fetch-thumbs
+    image: '{{ include "common.imageRef" (dict "ctx" $ "key" "fetchThumbs") }}'
+    command: ["python3", "-c"]
+    args:
+      - |
+        import json, os, pathlib, urllib.error, urllib.parse, urllib.request
+
+        base = os.environ["HOMESERVER"]
+        token = os.environ["ACCESS_TOKEN"]
+        out = pathlib.Path("/thumbs")
+        out.mkdir(parents=True, exist_ok=True)
+
+        wanted = {}
+        for pack in sorted(pathlib.Path("/packs").glob("*.json")):
+            if pack.name == "index.json":
+                continue
+            try:
+                data = json.loads(pack.read_text(encoding="utf-8"))
+            except ValueError as e:
+                print(f"{pack.name}: unreadable ({e})", flush=True)
+                continue
+            for sticker in data.get("stickers", []):
+                mxc = sticker.get("url", "")
+                if mxc.startswith("mxc://"):
+                    server, _, media = mxc[len("mxc://"):].partition("/")
+                    if media:
+                        wanted[media] = server
+
+        ok = fail = 0
+        for media, server in sorted(wanted.items()):
+            target = out / media
+            if target.exists():
+                continue
+            url = (f"{base}/_matrix/client/v1/media/thumbnail/{server}/"
+                   f"{urllib.parse.quote(media)}?width=128&height=128&method=scale")
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    target.write_bytes(r.read())
+                ok += 1
+            except (urllib.error.URLError, OSError) as e:
+                fail += 1
+                print(f"{media}: {e}", flush=True)
+
+        print(f"thumbnails: {ok} fetched, {fail} failed, {len(wanted)} referenced", flush=True)
+        if wanted and not ok:
+            raise SystemExit("no thumbnail could be fetched - check the stickerpicker token")
+    env:
+      - name: HOMESERVER
+        value: "http://localhost:8008"
+      - name: ACCESS_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: stickerpicker-media
+            key: ACCESS_TOKEN
+    volumeMounts:
+      - name: packs
+        mountPath: /packs
+        readOnly: true
+      - name: pack-thumbs
+        mountPath: /thumbs
+    resources:
+      requests:
+        cpu: 50m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+# -- uid/gid 101 is `nginx` in nginx-unprivileged. The init container runs
+# as the same identity so the files it writes into the emptyDir are
+# readable by the server, and fsGroup makes the empty volume
+# group-writable so a non-root uid can create them in the first place.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+# -- Roll the pod when a pack changes. Without this the ConfigMap updates
+# in place and nothing restarts - which for a mounted ConfigMap mostly
+# works out, since the kubelet refreshes the files within a minute or two,
+# but the refresh is not atomic across keys and a pack JSON can briefly
+# reference a thumbnail that is not there yet. Rolling is cheap here; the
+# pod has no state.
+podAnnotations:
+  checksum/packs: '{{ .Values.packs.data | toYaml | sha256sum }}'
+
+serviceAccount:
+  create: true
+  automount: false
+
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- Sticker pack metadata and index, served from the ConfigMap rendered
+# by templates/packs-configmap.yaml rather than bundled `.Files.Glob`
+# JSON. A PUBLIC chart cannot ship anyone's sticker packs, so this chart
+# takes the pack content directly through `.Values.packs.data`, a map of
+# `filename.json` -> the JSON content as a STRING, which a consuming
+# GitOps repo builds from its own `packs/*.json` files, e.g.:
+#
+#   packs:
+#     data:
+#       index.json: |
+#         {"packs": ["mypack.json"]}
+#       mypack.json: |
+#         {"title": "My Pack", "stickers": [...]}
+#
+# This is plain UTF-8 JSON text, unlike the base64-binary pattern a chart
+# with actual images (homepage's `images.data`) needs - a ConfigMap's
+# `data` field accepts it directly.
+#
+# WARNING: SIZE LIMIT. 90% of 1 MiB once server-side applied (see the
+# ServerSideApply annotation in templates/packs-configmap.yaml) - the
+# render fails with a readable message rather than letting the apply
+# fail with one about object size.
+packs:
+  data: {}
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# -- Must be present even when disabled - common.deployment reads
+# .Values.autoscaling.enabled with no nil guard and fails to render
+# otherwise. Staying off by default: one pod serves static files, and
+# every replica would re-clone from GitHub on start for no benefit.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

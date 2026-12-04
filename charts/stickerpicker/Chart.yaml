@@ -1,0 +1,48 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: stickerpicker
+description: Static Matrix sticker picker widget, loaded by Element as an unauthenticated iframe
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# Upstream has NO releases and NO tags - it is an archived repository, so
+# there is no version number to pin. The short form of the commit actually
+# served is used here instead; the full SHA lives in values.yaml
+# (initContainers, clone-picker) and the two must be kept in step.
+#
+# Documentation only: the running image is nginx and image.tag is set in
+# values.yaml, so common.deployment never falls back to appVersion.
+appVersion: "c4ac072"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - stickerpicker
+  - matrix
+  - element
+  - widget
+
+home: https://github.com/maunium/stickerpicker
+sources:
+  - https://github.com/maunium/stickerpicker
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No dashboard-icons/selfhst entry for stickerpicker - verified, both 404 -
+# and there is no upstream project icon/logo to point at either (it is an
+# archived repo with no README image). Omitted entirely rather than guessed.
+annotations:
+  artifacthub.io/category: integration-delivery
+  artifacthub.io/license: AGPL-3.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"
