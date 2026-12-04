@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for rflood.
+# This is a YAML-formatted file.
+
+# -- The rflood image. See https://github.com/hotio/rflood/pkgs/container/rflood.
+image:
+  repository: ghcr.io/hotio/rflood
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # -- busybox for the remove-stale-lock initContainer below.
+  init:
+    repository: mirror.gcr.io/busybox
+    tag: "latest"
+
+# -- Only one instance may own the /config lockfile and session state.
+strategyType: Recreate
+
+# -- Two Services: the Flood web UI, and the rTorrent listener for peer
+# connections. A consuming GitOps repo exposing rTorrent externally
+# typically uses a NodePort or LoadBalancer here, since it is not an HTTP
+# service and cannot go through a gateway/ingress.
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http-tcp
+        port: 3000
+        protocol: TCP
+      - name: http-udp
+        port: 3000
+        protocol: UDP
+  rtorrent:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: rtorrent-tcp
+        port: 50000
+        protocol: TCP
+      - name: rtorrent-udp
+        port: 50000
+        protocol: UDP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+ingress:
+  enabled: false
+  hosts: []
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http-tcp
+readinessProbe:
+  httpGet:
+    path: /
+    port: http-tcp
+
+env:
+  - name: TZ
+    value: "UTC"
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+  - name: UMASK
+    value: "002"
+  - name: FLOOD_AUTH
+    value: "true"
+  # - name: FLOOD_ARGS
+  #   value: --baseuri=/rflood
+
+# -- Clears a stale rTorrent session lock on every pod start. rTorrent
+# leaves this file behind on an unclean shutdown, and a stale lock makes
+# the next start refuse the session rather than resuming it.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: remove-stale-lock
+    image: '{{ include "common.imageRef" (dict "ctx" $ "key" "init") }}'
+    command: ["sh", "-c", "rm -f /config/session/rtorrent.lock"]
+    volumeMounts:
+      - name: config
+        mountPath: /config
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own downloads share here through its own values override.
+volumes: []
+volumeMounts: []
+
+# -- Config storage (rTorrent session, Flood settings). Disabled by
+# default - a consuming GitOps repo should promote this to real
+# persistent storage through its own values override.
+#
+# See `persistence` in the `common` library chart's values for the full
+# shape (`nfs:`, `backup:`, `mountPath:`).
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Sized from observed usage in a real deployment. Deliberately NO cpu
+# limit - CFS throttling starves health handlers and shows up as
+# mysterious probe failures and restarts rather than as slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 288Mi
+  limits:
+    memory: 704Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}

@@ -1,0 +1,34 @@
+suite: rflood deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "latest@sha256:ef2b3f2c31ebe2d4e8434ff3b8b5a41df8576bfd86cc5b7e607b2ef48f2d4896"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/hotio/rflood:latest@sha256:ef2b3f2c31ebe2d4e8434ff3b8b5a41df8576bfd86cc5b7e607b2ef48f2d4896
+
+  - it: clears a stale rtorrent lock before starting
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: remove-stale-lock
+
+  - it: exposes http-tcp from services.main
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http-tcp
+            containerPort: 3000
+            protocol: TCP
