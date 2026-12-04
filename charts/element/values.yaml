@@ -220,6 +220,10 @@ securityContext:
   runAsGroup: 101
   allowPrivilegeEscalation: false
 podSecurityContext: {}
+# -- Rolls the pod when config.json changes. Without this an edit syncs
+# cleanly and Argo reports Synced while the running pod still serves the
+# old config.
+# @default -- see values.yaml
 podAnnotations:
   checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
 
