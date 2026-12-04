@@ -1,0 +1,308 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for tracearr.
+# This is a YAML-formatted file.
+#
+# Tracearr (https://github.com/connorgallopo/Tracearr) is real-time
+# monitoring for Plex, Jellyfin and Emby: active streams, playback history
+# and per-user watch stats across every media server at once.
+#
+# WARNING: INSTALLATION IS NOT COMPLETE WITHOUT THE JELLYFIN/EMBY SSE PLUGIN. Without
+# it, Tracearr falls back to polling each server every 3s while something
+# plays / 10s idle - a much heavier load than the push-based stream, and the
+# one thing silently missing is CPU/RAM charts (neither server exposes those
+# through its API; only the plugin's server.stats event does). After this
+# chart is running:
+#   1. Jellyfin/Emby dashboard -> Plugins -> Repositories -> add
+#      "Tracearr" / https://raw.githubusercontent.com/Tracearr/Media-Server-SSE/main/manifest.json
+#   2. Catalog tab -> install "Tracearr SSE" -> restart the media server.
+#   3. In Tracearr, Settings -> Servers -> connect the server and verify the
+#      server card shows a live SSE connection, not just "connected".
+# Confirm with:
+#   curl -N -H 'Authorization: MediaBrowser Token="<api key>"' \
+#     http://<media-server>:8096/api/sse/events
+# and expect an immediate `event: hello` - not a 404.
+
+image:
+  repository: ghcr.io/connorgallopo/tracearr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires
+# its own Application name, namespace and write-back target.
+#
+# NOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see
+# this chart's `common` library dependency for the full field list.
+integration:
+  argocdImageUpdater:
+    enabled: false
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # TimescaleDB HA image, pinned via the ImageCatalog below rather than CNPG's
+  # own operand image. The stock CNPG image has no timescaledb extension at
+  # all; this one also ships the barman-cloud tooling in-tree backup needs
+  # when no barman plugin CRDs are installed.
+  timescaledb:
+    repository: mirror.gcr.io/timescale/timescaledb-ha
+    tag: "pg18.1-ts2.25.0"
+  # The Redis the ot-container-kit operator starts for `redis:` below.
+  redis:
+    repository: mirror.gcr.io/library/redis
+    tag: "8-alpine"
+  # busybox for the wait-for-postgres / wait-for-redis initContainers that
+  # common.deployment injects because postgres and redis are enabled below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# -- Recreate, not RollingUpdate. Tracearr's own image-cache and backup
+# volumes are typically ReadWriteOnce, so a second pod cannot attach them
+# while the first still holds them.
+strategyType: Recreate
+
+# -- REQUIRED. Kubernetes injects a legacy service-link variable for every
+# Service in the namespace, named <SERVICE>_PORT - which collides with
+# Tracearr's own PORT env var if the release is ever named such that the
+# generated variable name matches. Nothing here depends on service links, so
+# turning them off is free and avoids any future name collision.
+enableServiceLinks: false
+
+# -- Dockerfile user: 1001:1001 (tracearr:nodejs) - see upstream's own
+# values.yaml.
+podSecurityContext:
+  fsGroup: 1001
+securityContext:
+  runAsUser: 1001
+  runAsGroup: 1001
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  # Needs /app/data/image-cache and /data/backup writable.
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: [ALL]
+  seccompProfile:
+    type: RuntimeDefault
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 3000
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: Tracearr uses WebSocket (Socket.io) for real-time dashboard/mobile
+# updates and SSE for session streaming - upstream's own ingress docs call
+# out that a proxy must support HTTP upgrades and long-lived connections.
+# Envoy Gateway supports upgrades natively (no special annotation needed,
+# unlike nginx), but check any gateway-wide request timeout a consumer may
+# have configured; a short one will stall the dashboard's live-updating
+# cards.
+ingress:
+  enabled: false
+  hosts: []
+
+env:
+  - name: NODE_ENV
+    value: production
+  - name: HOST
+    value: "0.0.0.0"
+  - name: PORT
+    value: "3000"
+  - name: LOG_LEVEL
+    value: info
+  # -- Needed when a reverse proxy sits in front (TRUST_PROXY): rate limits,
+  # session recording and the client address Tracearr forwards to the media
+  # server to resolve correctly all depend on it. Without it,
+  # X-Forwarded-Host is ignored and SSO login breaks behind a gateway.
+  - name: TRUST_PROXY
+    value: "false"
+  # -- Origins other than Tracearr's own public hostname that may use a
+  # signed-in session. Does NOT need to include the public hostname itself -
+  # that is accepted automatically.
+  - name: CORS_ORIGIN
+    value: ""
+  - name: IMAGE_CACHE_DIR
+    value: /app/data/image-cache
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 30
+
+# -- /app/data/image-cache (poster/artwork cache, safe to lose) and
+# /data/backup (scheduled DB exports Tracearr writes itself). Disabled by
+# default - a consuming GitOps repo should promote these to real persistent
+# storage through its own values override.
+#
+# Keyed persistence form, same idiom as this organization's floppy and
+# qbittorrent charts - but these two are plain volumes referenced via the
+# pod-level `volumes:`/`volumeMounts:` block below instead of
+# common.persistenceVolumes, because their mountPath is already spelled out
+# there. This block exists purely to render the PVCs themselves.
+persistence:
+  backups:
+    enabled: false
+    accessModes: [ReadWriteOnce]
+    size: 10Gi
+  image-cache:
+    enabled: false
+    accessModes: [ReadWriteOnce]
+    size: 5Gi
+
+volumeMounts:
+  - name: backups
+    mountPath: /data/backup
+  - name: image-cache
+    mountPath: /app/data/image-cache
+volumes:
+  - name: backups
+    persistentVolumeClaim:
+      claimName: tracearr-backups
+  - name: image-cache
+    persistentVolumeClaim:
+      claimName: tracearr-image-cache
+
+serviceAccount:
+  create: true
+  automount: true
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
+
+autoscaling:
+  enabled: false
+
+# ---------------------------------------------------------------------------
+# database
+# ---------------------------------------------------------------------------
+#
+# Disabled by default. A consuming GitOps repo enables this and supplies its
+# own storage class, backup target and resource sizing.
+#
+# WARNING: TimescaleDB extension/hypertable restore has its own gotchas (UID
+# mismatch, Argo deadlock, extension ownership, hidden rows mid-restore) -
+# document them in the consuming repo before migrating a real database with
+# this chart.
+postgres:
+  enabled: false
+  # @schema
+  # type: [string, "null"]
+  # @schema
+  envUrlName: null
+  database: tracearr
+  owner: tracearr
+  imageCatalogRef:
+    name: tracearr-timescaledb
+    major: 18
+  catalog:
+    enabled: true
+    name: tracearr-timescaledb
+    # WARNING: PLAIN STRING, matching extraImages.timescaledb above verbatim - NOT a
+    # `{{ include "common.imageRef" ... }}` call. Unlike `postgres.imageName`,
+    # which common.postgres explicitly `tpl`s, common.postgresCatalog renders
+    # `catalog.images` with a bare `toYaml` and never evaluates a template
+    # expression placed here. Keep this in sync with extraImages.timescaledb.tag
+    # by hand; Argo CD Image Updater still updates the latter, but THIS copy
+    # needs a manual edit to match.
+    images:
+      - major: 18
+        image: mirror.gcr.io/timescale/timescaledb-ha:pg18.1-ts2.25.0
+  # CNPG defaults to UID 26; the TimescaleDB HA image runs as 1000. Without
+  # this override initdb fails with
+  #   stat /var/lib/postgresql/data/pgdata: permission denied
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop: [ALL]
+    seccompProfile:
+      type: RuntimeDefault
+  postgresql:
+    shared_preload_libraries:
+      - timescaledb
+    parameters:
+      # Tuned for the 4Gi limit below, matching upstream's own postgresArgs.
+      max_locks_per_transaction: "4096"
+      shared_buffers: "512MB"
+      effective_cache_size: "2GB"
+      work_mem: "16MB"
+      maintenance_work_mem: "256MB"
+      wal_buffers: "64MB"
+      max_wal_size: "2GB"
+      checkpoint_completion_target: "0.9"
+      random_page_cost: "1.1"
+      effective_io_concurrency: "200"
+  # Runs once, as superuser, immediately after the database is created - the
+  # app user is deliberately not a superuser and cannot install these itself.
+  postInitApplicationSQL:
+    - CREATE EXTENSION IF NOT EXISTS "timescaledb";
+    - CREATE EXTENSION IF NOT EXISTS "timescaledb_toolkit";
+    - CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+
+# ---------------------------------------------------------------------------
+# cache / job queue
+# ---------------------------------------------------------------------------
+#
+# Mandatory, not optional caching: Tracearr uses BullMQ for background job
+# processing, which requires maxmemory-policy noeviction - an evicting Redis
+# silently corrupts job queues. AOF persistence (not RDB) matters because a
+# lost job queue means missed stream-start notifications, not just a cold
+# cache.
+#
+# redisConfig.additionalRedisConfig takes a ConfigMap NAME, not inline config
+# - the actual directives are rendered into that ConfigMap by
+# templates/redis-config.yaml.
+redis:
+  enabled: false
+  persistence: false
+  size: 2Gi
+  redisConfig:
+    additionalRedisConfig: tracearr-redis-config
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

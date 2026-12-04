@@ -1,0 +1,46 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: tracearr
+description: Real-time monitoring for Plex, Jellyfin and Emby - active streams, playback history and per-user watch stats
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
+# integration.argocdImageUpdater in charts/common), is the version actually
+# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "3.3.0"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - tracearr
+  - plex
+  - jellyfin
+  - emby
+  - monitoring
+  - media-server
+
+home: https://tracearr.com
+icon: https://raw.githubusercontent.com/t-v/charts/main/charts/tracearr/icon.png
+sources:
+  - https://github.com/connorgallopo/Tracearr
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+annotations:
+  artifacthub.io/category: monitoring
+  artifacthub.io/license: AGPL-3.0
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

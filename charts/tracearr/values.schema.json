@@ -1,0 +1,1394 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "REQUIRED. Kubernetes injects a legacy service-link variable for every\nService in the namespace, named \u003cSERVICE\u003e_PORT - which collides with\nTracearr's own PORT env var if the release is ever named such that the\ngenerated variable name matches. Nothing here depends on service links, so\nturning them off is free and avoids any future name collision.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "name": {
+                "default": "NODE_ENV",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "production",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "HOST",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "0.0.0.0",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "PORT",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "3000",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "LOG_LEVEL",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "info",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "TRUST_PROXY",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "false",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "CORS_ORIGIN",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "IMAGE_CACHE_DIR",
+                "title": "name",
+                "type": "string"
+              },
+              "value": {
+                "default": "/app/data/image-cache",
+                "title": "value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "env",
+      "type": "array"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres / wait-for-redis initContainers that\ncommon.deployment injects because postgres and redis are enabled below.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        },
+        "redis": {
+          "description": "The Redis the ot-container-kit operator starts for `redis:` below.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/redis",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "8-alpine",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "redis",
+          "type": "object"
+        },
+        "timescaledb": {
+          "description": "TimescaleDB HA image, pinned via the ImageCatalog below rather than CNPG's\nown operand image. The stock CNPG image has no timescaledb extension at\nall; this one also ships the barman-cloud tooling in-tree backup needs\nwhen no barman plugin CRDs are installed.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/timescale/timescaledb-ha",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "pg18.1-ts2.25.0",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "timescaledb",
+          "type": "object"
+        }
+      },
+      "required": [
+        "timescaledb",
+        "redis",
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/connorgallopo/tracearr",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.\n\nWARNING: Tracearr uses WebSocket (Socket.io) for real-time dashboard/mobile\nupdates and SSE for session streaming - upstream's own ingress docs call\nout that a proxy must support HTTP upgrades and long-lived connections.\nEnvoy Gateway supports upgrades natively (no special annotation needed,\nunlike nginx), but check any gateway-wide request timeout a consumer may\nhave configured; a short one will stall the dashboard's live-updating\ncards.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "integration": {
+      "description": "Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires\nits own Application name, namespace and write-back target.\n\nNOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see\nthis chart's `common` library dependency for the full field list.",
+      "properties": {
+        "argocdImageUpdater": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 15,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "/app/data/image-cache (poster/artwork cache, safe to lose) and\n/data/backup (scheduled DB exports Tracearr writes itself). Disabled by\ndefault - a consuming GitOps repo should promote these to real persistent\nstorage through its own values override.\n\nKeyed persistence form, same idiom as this organization's floppy and\nqbittorrent charts - but these two are plain volumes referenced via the\npod-level `volumes:`/`volumeMounts:` block below instead of\ncommon.persistenceVolumes, because their mountPath is already spelled out\nthere. This block exists purely to render the PVCs themselves.",
+      "properties": {
+        "backups": {
+          "properties": {
+            "accessModes": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "accessModes",
+              "type": "array"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "size": {
+              "default": "10Gi",
+              "title": "size",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "accessModes",
+            "size"
+          ],
+          "title": "backups",
+          "type": "object"
+        },
+        "image-cache": {
+          "properties": {
+            "accessModes": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "accessModes",
+              "type": "array"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "size": {
+              "default": "5Gi",
+              "title": "size",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "accessModes",
+            "size"
+          ],
+          "title": "image-cache",
+          "type": "object"
+        }
+      },
+      "required": [
+        "backups",
+        "image-cache"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "Dockerfile user: 1001:1001 (tracearr:nodejs) - see upstream's own\nvalues.yaml.",
+      "properties": {
+        "fsGroup": {
+          "default": 1001,
+          "title": "fsGroup",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "-------------------------------------------------------------------------\ndatabase\n-------------------------------------------------------------------------\n\nDisabled by default. A consuming GitOps repo enables this and supplies its\nown storage class, backup target and resource sizing.\n\nWARNING: TimescaleDB extension/hypertable restore has its own gotchas (UID\nmismatch, Argo deadlock, extension ownership, hidden rows mid-restore) -\ndocument them in the consuming repo before migrating a real database with\nthis chart.",
+      "properties": {
+        "catalog": {
+          "properties": {
+            "enabled": {
+              "default": true,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "WARNING: PLAIN STRING, matching extraImages.timescaledb above verbatim - NOT a\n`{{ include \"common.imageRef\" ... }}` call. Unlike `postgres.imageName`,\nwhich common.postgres explicitly `tpl`s, common.postgresCatalog renders\n`catalog.images` with a bare `toYaml` and never evaluates a template\nexpression placed here. Keep this in sync with extraImages.timescaledb.tag\nby hand; Argo CD Image Updater still updates the latter, but THIS copy\nneeds a manual edit to match.",
+              "items": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "image": {
+                        "default": "mirror.gcr.io/timescale/timescaledb-ha:pg18.1-ts2.25.0",
+                        "title": "image",
+                        "type": "string"
+                      },
+                      "major": {
+                        "default": 18,
+                        "title": "major",
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "major",
+                      "image"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "required": []
+              },
+              "title": "images",
+              "type": "array"
+            },
+            "name": {
+              "default": "tracearr-timescaledb",
+              "title": "name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "name",
+            "images"
+          ],
+          "title": "catalog",
+          "type": "object"
+        },
+        "database": {
+          "default": "tracearr",
+          "title": "database",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "envUrlName": {
+          "default": "null",
+          "required": [],
+          "title": "envUrlName",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "imageCatalogRef": {
+          "properties": {
+            "major": {
+              "default": 18,
+              "title": "major",
+              "type": "integer"
+            },
+            "name": {
+              "default": "tracearr-timescaledb",
+              "title": "name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "major"
+          ],
+          "title": "imageCatalogRef",
+          "type": "object"
+        },
+        "owner": {
+          "default": "tracearr",
+          "title": "owner",
+          "type": "string"
+        },
+        "podSecurityContext": {
+          "description": "CNPG defaults to UID 26; the TimescaleDB HA image runs as 1000. Without\nthis override initdb fails with\n  stat /var/lib/postgresql/data/pgdata: permission denied",
+          "properties": {
+            "fsGroup": {
+              "default": 1000,
+              "title": "fsGroup",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "fsGroup"
+          ],
+          "title": "podSecurityContext",
+          "type": "object"
+        },
+        "postInitApplicationSQL": {
+          "description": "Runs once, as superuser, immediately after the database is created - the\napp user is deliberately not a superuser and cannot install these itself.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "required": []
+          },
+          "title": "postInitApplicationSQL",
+          "type": "array"
+        },
+        "postgresql": {
+          "properties": {
+            "parameters": {
+              "properties": {
+                "checkpoint_completion_target": {
+                  "default": "0.9",
+                  "title": "checkpoint_completion_target",
+                  "type": "string"
+                },
+                "effective_cache_size": {
+                  "default": "2GB",
+                  "title": "effective_cache_size",
+                  "type": "string"
+                },
+                "effective_io_concurrency": {
+                  "default": "200",
+                  "title": "effective_io_concurrency",
+                  "type": "string"
+                },
+                "maintenance_work_mem": {
+                  "default": "256MB",
+                  "title": "maintenance_work_mem",
+                  "type": "string"
+                },
+                "max_locks_per_transaction": {
+                  "default": "4096",
+                  "description": "Tuned for the 4Gi limit below, matching upstream's own postgresArgs.",
+                  "title": "max_locks_per_transaction",
+                  "type": "string"
+                },
+                "max_wal_size": {
+                  "default": "2GB",
+                  "title": "max_wal_size",
+                  "type": "string"
+                },
+                "random_page_cost": {
+                  "default": "1.1",
+                  "title": "random_page_cost",
+                  "type": "string"
+                },
+                "shared_buffers": {
+                  "default": "512MB",
+                  "title": "shared_buffers",
+                  "type": "string"
+                },
+                "wal_buffers": {
+                  "default": "64MB",
+                  "title": "wal_buffers",
+                  "type": "string"
+                },
+                "work_mem": {
+                  "default": "16MB",
+                  "title": "work_mem",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "max_locks_per_transaction",
+                "shared_buffers",
+                "effective_cache_size",
+                "work_mem",
+                "maintenance_work_mem",
+                "wal_buffers",
+                "max_wal_size",
+                "checkpoint_completion_target",
+                "random_page_cost",
+                "effective_io_concurrency"
+              ],
+              "title": "parameters",
+              "type": "object"
+            },
+            "shared_preload_libraries": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "shared_preload_libraries",
+              "type": "array"
+            }
+          },
+          "required": [
+            "shared_preload_libraries",
+            "parameters"
+          ],
+          "title": "postgresql",
+          "type": "object"
+        },
+        "resources": {
+          "properties": {
+            "limits": {
+              "properties": {
+                "memory": {
+                  "default": "4Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "properties": {
+                "cpu": {
+                  "default": "500m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "2Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        },
+        "securityContext": {
+          "properties": {
+            "allowPrivilegeEscalation": {
+              "default": false,
+              "title": "allowPrivilegeEscalation",
+              "type": "boolean"
+            },
+            "capabilities": {
+              "properties": {
+                "drop": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "title": "drop",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "drop"
+              ],
+              "title": "capabilities",
+              "type": "object"
+            },
+            "readOnlyRootFilesystem": {
+              "default": false,
+              "title": "readOnlyRootFilesystem",
+              "type": "boolean"
+            },
+            "runAsGroup": {
+              "default": 1000,
+              "title": "runAsGroup",
+              "type": "integer"
+            },
+            "runAsNonRoot": {
+              "default": true,
+              "title": "runAsNonRoot",
+              "type": "boolean"
+            },
+            "runAsUser": {
+              "default": 1000,
+              "title": "runAsUser",
+              "type": "integer"
+            },
+            "seccompProfile": {
+              "properties": {
+                "type": {
+                  "default": "RuntimeDefault",
+                  "title": "type",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "title": "seccompProfile",
+              "type": "object"
+            }
+          },
+          "required": [
+            "runAsUser",
+            "runAsGroup",
+            "runAsNonRoot",
+            "allowPrivilegeEscalation",
+            "readOnlyRootFilesystem",
+            "capabilities",
+            "seccompProfile"
+          ],
+          "title": "securityContext",
+          "type": "object"
+        }
+      },
+      "required": [
+        "enabled",
+        "database",
+        "owner",
+        "imageCatalogRef",
+        "catalog",
+        "podSecurityContext",
+        "securityContext",
+        "postgresql",
+        "postInitApplicationSQL",
+        "resources"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 5,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "redis": {
+      "description": "-------------------------------------------------------------------------\ncache / job queue\n-------------------------------------------------------------------------\n\nMandatory, not optional caching: Tracearr uses BullMQ for background job\nprocessing, which requires maxmemory-policy noeviction - an evicting Redis\nsilently corrupts job queues. AOF persistence (not RDB) matters because a\nlost job queue means missed stream-start notifications, not just a cold\ncache.\n\nredisConfig.additionalRedisConfig takes a ConfigMap NAME, not inline config\n- the actual directives are rendered into that ConfigMap by\ntemplates/redis-config.yaml.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "persistence": {
+          "default": false,
+          "title": "persistence",
+          "type": "boolean"
+        },
+        "redisConfig": {
+          "properties": {
+            "additionalRedisConfig": {
+              "default": "tracearr-redis-config",
+              "title": "additionalRedisConfig",
+              "type": "string"
+            }
+          },
+          "required": [
+            "additionalRedisConfig"
+          ],
+          "title": "redisConfig",
+          "type": "object"
+        },
+        "size": {
+          "default": "2Gi",
+          "title": "size",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "persistence",
+        "size",
+        "redisConfig"
+      ],
+      "title": "redis",
+      "type": "object"
+    },
+    "resources": {
+      "properties": {
+        "limits": {
+          "properties": {
+            "cpu": {
+              "default": "2",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "1Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "250m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "512Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "default": false,
+          "title": "allowPrivilegeEscalation",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "properties": {
+            "drop": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "drop",
+              "type": "array"
+            }
+          },
+          "required": [
+            "drop"
+          ],
+          "title": "capabilities",
+          "type": "object"
+        },
+        "readOnlyRootFilesystem": {
+          "default": false,
+          "description": "Needs /app/data/image-cache and /data/backup writable.",
+          "title": "readOnlyRootFilesystem",
+          "type": "boolean"
+        },
+        "runAsGroup": {
+          "default": 1001,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsNonRoot": {
+          "default": true,
+          "title": "runAsNonRoot",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "default": 1001,
+          "title": "runAsUser",
+          "type": "integer"
+        },
+        "seccompProfile": {
+          "properties": {
+            "type": {
+              "default": "RuntimeDefault",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "seccompProfile",
+          "type": "object"
+        }
+      },
+      "required": [
+        "runAsUser",
+        "runAsGroup",
+        "runAsNonRoot",
+        "allowPrivilegeEscalation",
+        "readOnlyRootFilesystem",
+        "capabilities",
+        "seccompProfile"
+      ],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": true,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 5,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "Recreate, not RollingUpdate. Tracearr's own image-cache and backup\nvolumes are typically ReadWriteOnce, so a second pod cannot attach them\nwhile the first still holds them.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/data/backup",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "backups",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/app/data/image-cache",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "image-cache",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "name": {
+                "default": "backups",
+                "title": "name",
+                "type": "string"
+              },
+              "persistentVolumeClaim": {
+                "properties": {
+                  "claimName": {
+                    "default": "tracearr-backups",
+                    "title": "claimName",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "claimName"
+                ],
+                "title": "persistentVolumeClaim",
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "persistentVolumeClaim"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "name": {
+                "default": "image-cache",
+                "title": "name",
+                "type": "string"
+              },
+              "persistentVolumeClaim": {
+                "properties": {
+                  "claimName": {
+                    "default": "tracearr-image-cache",
+                    "title": "claimName",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "claimName"
+                ],
+                "title": "persistentVolumeClaim",
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "persistentVolumeClaim"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "integration",
+    "extraImages",
+    "strategyType",
+    "enableServiceLinks",
+    "podSecurityContext",
+    "securityContext",
+    "services",
+    "ingress",
+    "env",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "persistence",
+    "volumeMounts",
+    "volumes",
+    "serviceAccount",
+    "resources",
+    "autoscaling",
+    "postgres",
+    "redis",
+    "nodeSelector",
+    "tolerations",
+    "affinity"
+  ],
+  "type": "object"
+}

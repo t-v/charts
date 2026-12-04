@@ -1,0 +1,25 @@
+{{- if .Values.redis.enabled }}
+{{/*
+  Extra redis.conf fragment for the Redis instance.
+
+  The operator's `additionalRedisConfig` field takes the NAME of a ConfigMap,
+  not the config itself, and reads the key `redis-additional.conf` from it -
+  the same pattern used by the immich chart's own templates/redis-config.yaml.
+
+  BullMQ (Tracearr's job queue library) REQUIRES maxmemory-policy noeviction:
+  an evicting Redis silently corrupts job queues rather than failing loudly.
+  AOF-only persistence (not RDB) matches upstream's own compose/Helm examples.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-redis-config
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  redis-additional.conf: |
+    maxmemory 384mb
+    maxmemory-policy noeviction
+    appendonly yes
+    save ""
+{{- end }}

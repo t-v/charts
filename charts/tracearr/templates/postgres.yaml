@@ -1,0 +1,5 @@
+{{ include "common.postgresCatalog" . }}
+---
+{{ include "common.postgres" . }}
+---
+{{ include "common.postgresScheduledBackup" . }}
