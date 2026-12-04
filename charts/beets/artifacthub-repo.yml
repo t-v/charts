@@ -7,7 +7,7 @@
 # NOT read from git. release.yml's publish job pushes this file to a
 # special artifacthub.io tag on this SAME path on every release:
 #
-#   oras push ghcr.io/t-v/charts//home/trauma/workspace/charts/beetsrtifacthub.io \
+#   oras push ghcr.io/t-v/charts/beets:artifacthub.io \
 #     --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
 #     artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
 #
