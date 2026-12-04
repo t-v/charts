@@ -121,10 +121,11 @@ volumes:
     configMap:
       name: matrix-alerts-config
 
+# -- Rolls the pod whenever the rendered config changes. Without this a
+# config-only edit leaves a GitOps tool reporting Synced while the pod
+# still serves the old room mapping.
+# @default -- see values.yaml
 podAnnotations:
-  # Rolls the pod whenever the rendered config changes. Without this a
-  # config-only edit leaves a GitOps tool reporting Synced while the pod
-  # still serves the old room mapping.
   checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
 
 podSecurityContext:

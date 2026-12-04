@@ -39,7 +39,7 @@ Kubernetes: `>=1.23.0-0`
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"metio/matrix-alertmanager-receiver","tag":""}` | The image. Docker Hub only - upstream does not publish to ghcr.io or any other registry. See https://hub.docker.com/r/metio/matrix-alertmanager-receiver. |
 | ingress | object | `{"enabled":false,"hosts":[]}` | NO ingress by default, and that is deliberate even once enabled.  This endpoint takes a webhook and posts whatever it is given into a room. Alertmanager normally reaches it over cluster DNS, so there is usually no reason to expose it through a gateway - doing so would put a "write into my Matrix rooms" URL on the public internet, guarded only by the basic-auth password. |
 | livenessProbe | object | `{"failureThreshold":5,"httpGet":{"path":"/metrics","port":"http"},"initialDelaySeconds":10,"periodSeconds":30,"timeoutSeconds":5}` | Both probes hit /metrics rather than /alerts: /alerts only answers POST with credentials, so probing it would either fail or post an empty alert. |
-| podAnnotations.checksum/config | string | `"{{ toYaml .Values.configMaps | sha256sum }}"` |  |
+| podAnnotations | object | see values.yaml | Rolls the pod whenever the rendered config changes. Without this a config-only edit leaves a GitOps tool reporting Synced while the pod still serves the old room mapping. |
 | podSecurityContext.runAsGroup | int | `1000` |  |
 | podSecurityContext.runAsNonRoot | bool | `true` |  |
 | podSecurityContext.runAsUser | int | `1000` |  |

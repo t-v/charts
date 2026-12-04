@@ -380,6 +380,7 @@
       "type": "object"
     },
     "podAnnotations": {
+      "description": "Rolls the pod whenever the rendered config changes. Without this a\nconfig-only edit syncs cleanly while the running pod keeps the old\nconfig.",
       "properties": {
         "checksum/config": {
           "default": "{{ toYaml .Values.configMaps | sha256sum }}",

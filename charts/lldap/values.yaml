@@ -244,6 +244,7 @@ initContainers:
 # ConfigMap updates and nothing happens: seed-theme only runs at pod
 # start, so the running server keeps serving the previously copied
 # assets indefinitely.
+# @default -- see values.yaml
 podAnnotations:
   checksum/theme: '{{ .Values.theme.data | toYaml | sha256sum }}'
 

@@ -361,10 +361,10 @@
       "type": "object"
     },
     "podAnnotations": {
+      "description": "Rolls the pod whenever the rendered config changes. Without this a\nconfig-only edit leaves a GitOps tool reporting Synced while the pod\nstill serves the old room mapping.",
       "properties": {
         "checksum/config": {
           "default": "{{ toYaml .Values.configMaps | sha256sum }}",
-          "description": "Rolls the pod whenever the rendered config changes. Without this a\nconfig-only edit leaves a GitOps tool reporting Synced while the pod\nstill serves the old room mapping.",
           "title": "checksum/config",
           "type": "string"
         }

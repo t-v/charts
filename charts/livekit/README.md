@@ -42,7 +42,7 @@ Kubernetes: `>=1.23.0-0`
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"livekit/livekit-server","tag":""}` | The LiveKit image. See https://github.com/livekit/livekit/pkgs/container/livekit-server. |
 | ingress | object | `{"enabled":false,"hosts":[]}` | Gateway API HTTPRoute configuration. Disabled by default - a consuming GitOps repo supplies a real hostname through its own values override.  WARNING: no ExtAuthz SecurityPolicy belongs in front of this route. This endpoint is spoken by a WebRTC stack, not a browser following redirects: it authenticates with its own JWT and would simply break on a 302 to a login page. |
 | livenessProbe | object | `{"httpGet":{"path":"/","port":"http"},"initialDelaySeconds":15,"periodSeconds":30,"timeoutSeconds":5}` | LiveKit answers 200 "OK" on / - cheap, and it does not depend on any companion component being up. |
-| podAnnotations.checksum/config | string | `"{{ toYaml .Values.configMaps | sha256sum }}"` |  |
+| podAnnotations | object | see values.yaml | Rolls the pod whenever the rendered config changes. Without this a config-only edit syncs cleanly while the running pod keeps the old config. |
 | podSecurityContext | object | `{}` |  |
 | readinessProbe.httpGet.path | string | `"/"` |  |
 | readinessProbe.httpGet.port | string | `"http"` |  |

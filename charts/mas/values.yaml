@@ -233,6 +233,10 @@ volumeMounts:
     mountPath: /db
     readOnly: true
 
+# -- Rolls the pod whenever the rendered config changes. Without this a
+# config-only edit syncs cleanly while the running pod keeps the old
+# config.
+# @default -- see values.yaml
 podAnnotations:
   checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
 
