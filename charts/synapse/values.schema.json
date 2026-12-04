@@ -1,0 +1,897 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "args": {
+      "description": "-------------------------------------------------------------------------\nEntrypoint\n-------------------------------------------------------------------------\n\nWARNING: THE FIRST ARGUMENT MUST BE `run`.\n\nThe image's ENTRYPOINT is /start.py, and its very first line is\n\n    mode = args[1] if len(args) \u003e 1 else \"run\"\n    ...\n    if mode != \"run\": error(\"Unknown execution mode '%s'\" % (mode,))\n\nso passing `--config-path` as the first arg makes start.py treat the FLAG\nas the mode and exit with \"Unknown execution mode '--config-path'\". With no\nargs at all it defaults to `run` but then appends its own\n$SYNAPSE_CONFIG_DIR/homeserver.yaml, which is not where this chart's config\nlives.\n\n`--config-path` may be repeated; later files override earlier top-level\nkeys. The second one is written at startup by the render-db-config\ninitContainer below, because Synapse does NOT interpolate environment\nvariables in its YAML and the CloudNativePG password only exists as an env\nvar.",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "required": []
+      },
+      "title": "args",
+      "type": "array"
+    },
+    "autoscaling": {
+      "description": "Must be present even when false: common.deployment reads\n.Values.autoscaling.enabled with no nil guard.\n\nAnd it should stay false permanently in any deployment. Synapse's main\nprocess is not horizontally scalable - running two replicas against one\ndatabase corrupts the stream positions. Scaling out means the worker\narchitecture, which is a different chart shape entirely.\n\nA second, quieter reason once msc4108 is enabled: the QR sign-in\nrendezvous channel is held in PROCESS MEMORY, not in Postgres. Two\nreplicas would split those sessions and QR logins would fail\nintermittently - the worst failure mode, because it looks like a flaky\ncamera.\n\nWARNING: autoscaling.enabled: true would REMOVE the `replicas:` field entirely\nand with it the maintenance switch above.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 1,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "configMaps": {
+      "description": "-------------------------------------------------------------------------\nConfig\n-------------------------------------------------------------------------\n\nRendered by common.configmaps into ConfigMap `\u003cfullname\u003e-config` and\nmounted at /conf. NOTE: common.configmaps does NOT run its data through\n`tpl` - it is a plain `toYaml` - so any Jinja-looking text in a replacement\nhomeserver.yaml passes through to Synapse untouched and needs no Helm\nescaping.\n\nNO SECRET APPEARS HERE. Synapse supports a `*_path` variant of every secret\noption, so each one is read from a file in a sealed Secret mounted at\n/secrets instead of being inlined into a ConfigMap that anyone with `get\nconfigmap` can read.",
+      "properties": {
+        "config": {
+          "properties": {
+            "data": {
+              "properties": {
+                "homeserver.yaml": {
+                  "default": "server_name: \"matrix.example.com\"\npid_file: /data/homeserver.pid\n\n# Required for OIDC/SSO: Synapse builds its own redirect_uri\n# (\u003cpublic_baseurl\u003e_synapse/client/oidc/callback) from this, and that\n# string must match whatever is registered for Synapse's OIDC client\n# with the identity provider EXACTLY. The trailing slash matters.\npublic_baseurl: \"https://matrix.example.com/\"\n\n# Anonymous usage reporting to matrix.org. The key is MANDATORY:\n# Synapse refuses to start without an explicit yes or no.\nreport_stats: false\n\n# ---------------------------------------------------------------\n# WARNING: THE NON-FEDERATION TRIPLE, IF RUNNING A PRIVATE SERVER. ALL\n# THREE ARE REQUIRED TOGETHER.\n# ---------------------------------------------------------------\n#\n# Any one of these alone leaves the server reachable from the\n# outside Matrix network in some way:\n#\n#   federation_domain_whitelist: []  parses to an EMPTY allowlist,\n#     which means \"federate with nobody\". This is not the same as\n#     omitting the key, which means \"federate with everybody\".\n#   send_federation: false           stops outbound traffic\n#     (transaction sending).\n#   listener resources: [client]     means the `federation` resource\n#     is NEVER SERVED AT ALL. Inbound federation requests get a 404\n#     from a port that does not implement the S2S API.\n#\n# Do NOT add an 8448 listener and do NOT add `federation` to the\n# resource names below if running non-federated. Either one re-opens\n# the server. Remove this whole block (and the matching\n# trusted_key_servers/suppress_key_server_warning lines) for a\n# federating deployment instead.\nfederation_domain_whitelist: []\nsend_federation: false\nallow_public_rooms_over_federation: false\n\n# Synapse would otherwise fetch signing keys from matrix.org to\n# verify remote servers. With no federation there are no remote\n# servers, so the list is empty - and the warning it prints about an\n# empty list is suppressed because in this configuration it is not a\n# mistake.\ntrusted_key_servers: []\nsuppress_key_server_warning: true\n\nlisteners:\n  - port: 8008\n    type: http\n    bind_addresses: ['0.0.0.0']\n    # A TLS-terminating reverse proxy in front should set\n    # X-Forwarded-For / -Proto. Without this every client looks like\n    # it came from the proxy's own IP, which breaks rate limiting\n    # and makes the audit log useless.\n    x_forwarded: true\n    resources:\n      # WARNING: `openid` IS NOT `federation`. ADDING IT DOES NOT RE-OPEN\n      # A NON-FEDERATED SERVER, AND REMOVING IT BREAKS ELEMENT CALL.\n      #\n      # Element Call obtains its SFU token by the OpenID route: the\n      # client mints a short-lived OpenID token over the CLIENT API,\n      # hands it to an LiveKit JWT service, and that service\n      # exchanges it for a user id at\n      #\n      #     GET /_matrix/federation/v1/openid/userinfo\n      #\n      # That path lives under the federation PREFIX, which is why\n      # this looks alarming. It is not the federation RESOURCE.\n      # Verified in synapse/app/homeserver.py::_configure_named_resource:\n      #\n      #     if name == \"federation\":\n      #         TransportLayerServer(self)            # ALL servlets\n      #     if name == \"openid\":\n      #         TransportLayerServer(self, servlet_groups=[\"openid\"])\n      #\n      # and synapse/federation/transport/server.py maps that group to\n      # exactly one servlet:\n      #\n      #     \"openid\": (OpenIdUserInfo,)   -\u003e  /openid/userinfo\n      #\n      # ONE endpoint. It accepts a token this server itself issued\n      # and answers with the local user id. It cannot receive\n      # events, cannot be invited into a room, and pulls nothing\n      # from other servers. The S2S API stays unserved, so a\n      # non-federated server's posture holds in substance.\n      #\n      # Re-check after a Synapse upgrade - the guarantee is the\n      # servlet group map, not this comment:\n      #   podman run --rm --entrypoint python3 \u003csynapse-image\u003e -c \\\n      #     \"import synapse.federation.transport.server as t, inspect; \\\n      #      print([g for g in inspect.getsource(t).split('SERVLET_GROUPS')[1][:400].splitlines()])\"\n      #\n      # REMOVAL TRIGGER: delete this the day the Element client in use\n      # speaks MSC4195 exclusively.\n      - names: [client, openid]\n        compress: false\n\n# Serves /.well-known/matrix/server on this listener. Inert for a\n# non-federated server but it costs nothing and means a client that\n# probes the well-known path gets a definite answer rather than a\n# 404 it has to interpret.\nserve_server_wellknown: true\n\n# ---------------------------------------------------------------\n# WARNING: THE SECOND HALF OF RTC DISCOVERY. WITHOUT IT, OLDER CLIENTS SAY\n# \"Call is not supported ... Error Code: MISSING_MATRIX_RTC_TRANSPORT\"\n# EVEN THOUGH matrix_rtc BELOW IS CORRECT.\n# ---------------------------------------------------------------\n#\n# There are TWO ways a client can find the call backend, and they are\n# tried in that order (element-web src/stores/CallStore.ts):\n#\n#   getConfiguredRTCTransports() {\n#     const rtcTransports = this.matrixClient?.cachedRtcTransports.get();\n#     if (rtcTransports || !enableClientWellKnownLookups)\n#         return rtcTransports ?? [];\n#     const foci = wellKnown?.[\"org.matrix.msc4143.rtc_foci\"];\n#     if (foci !== undefined) return foci;\n#     return [];\n#   }\n#\n#   1. `cachedRtcTransports` - the MSC4143 CS endpoint, populated\n#      from the `matrix_rtc:` block below. Newer clients only.\n#   2. `.well-known` `org.matrix.msc4143.rtc_foci` - THIS. The\n#      fallback for any client too old to know about the endpoint.\n#\n# Older Element clients (notably Element Desktop, which has lagged\n# element-web before) skip straight to the well-known if they have no\n# `cachedRtcTransports` support at all, found nothing, and refuse to\n# start a call - with an error that blames the server rather than\n# the client version, which is what makes it confusing.\n#\n# WARNING: Element Desktop does NOT read a web client's config.json either.\n# It ships its own bundle AND its own config, so nothing in a web\n# client's deployment can reach it. The well-known is the only\n# server-side lever that works for every client at once - which is\n# why this is the right fix rather than pinning a client version.\n#\n# The object is deliberately BYTE-IDENTICAL to what the CS endpoint\n# returns, so the two discovery paths can never disagree. Verify:\n#   curl -s https://matrix.example.com/.well-known/matrix/client\n#   curl -s -H \"Authorization: Bearer \u003ctok\u003e\" \\\n#     https://matrix.example.com/_matrix/client/unstable/org.matrix.msc4143/rtc/transports\n#\n# WARNING: `livekit_service_url` is the key the client validates on\n# (`isLivekitTransportConfig` tests `\"livekit_service_url\" in o`).\n# An entry carrying only `url` is silently ignored.\n#\n# Synapse merges this with `if key not in result`, so it can never\n# clobber `m.homeserver` or an MAS `org.matrix.msc2965.authentication`\n# block - but for the same reason it cannot be used to OVERRIDE them.\nextra_well_known_client_content:\n  org.matrix.msc4143.rtc_foci:\n    - type: livekit\n      url: \"wss://livekit.example.com\"\n      livekit_service_url: \"https://matrix-rtc.example.com\"\n\n# ---------------------------------------------------------------\n# MatrixRTC (Element Call)\n# ---------------------------------------------------------------\n#\n# Announces the call backend to clients over\n# /_matrix/client/unstable/org.matrix.msc4143/rtc/transports.\n# Without this block the endpoint returns nothing, and Element\n# decides what to do by ROOM SIZE instead: \u003e2 people get a Jitsi\n# widget on the public meet.element.io, and every 1:1 or DM falls\n# through to legacy peer-to-peer WebRTC with no ICE servers - i.e. it\n# simply fails. This block fixes that asymmetry.\n#\n# WARNING: BOTH KEYS ARE SET ON PURPOSE. They are not alternatives.\n#\n#   url                 - the SFU WebSocket. Clients that understand\n#                         it reach the authorization service\n#                         INDIRECTLY, through the Client-Server API,\n#                         which is what lets an LiveKit JWT service\n#                         run as an application service and keeps\n#                         the `openid` federation resource off the\n#                         listener above.\n#\n#   livekit_service_url - marked deprecated upstream, and still\n#                         MANDATORY for most deployed Element\n#                         clients. Verified by grepping a recent\n#                         element-web bundle:\n#\n#                           isLivekitTransportConfig = o =\u003e\n#                             o.type === \"livekit\" \u0026\u0026\n#                             \"livekit_service_url\" in o\n#\n#                         and the call button itself is gated on\n#                         `.some(s =\u003e s.type===\"livekit\" \u0026\u0026\n#                         s.livekit_service_url)`. A transport\n#                         carrying only `url` is INVISIBLE to that\n#                         client: no error, no button, calls stay\n#                         broken.\n#\n# So dropping the second key does not \"modernise\" anything - it\n# turns the feature off for whichever client is actually deployed.\n# Drop it only once every deployed client speaks MSC4195 exclusively.\nmatrix_rtc:\n  transports:\n    - type: livekit\n      url: \"wss://livekit.example.com\"\n      livekit_service_url: \"https://matrix-rtc.example.com\"\n\n# ---------------------------------------------------------------\n# WARNING: THE matrix_rtc BLOCK ABOVE IS INERT WITHOUT THESE THREE FLAGS.\n# ---------------------------------------------------------------\n#\n# All three default to FALSE (synapse/config/experimental.py):\n#\n#   self.msc4143_enabled = experimental.get(\"msc4143_enabled\", False)\n#   self.msc4502_enabled = experimental.get(\"msc4502_enabled\", False)\n#   self.msc4512_enabled = experimental.get(\"msc4512_enabled\", False)\n#\n# and each gates a different part of this feature:\n#\n#   msc4143 - registers GET /rtc/transports at all. The handler is\n#             wrapped in `if hs.config.experimental.msc4143_enabled:`\n#             (synapse/rest/client/matrixrtc.py), so WITHOUT IT the\n#             endpoint 404s, clients discover no backend, and every\n#             call silently falls back to the broken behaviour this\n#             whole block exists to fix. `matrix_rtc:` above parses\n#             fine and does nothing.\n#\n#   msc4502 - the restricted-scope C-S API an appservice uses to ask\n#             \"is this user in this room?\" without joining any room.\n#\n#   msc4512 - the request proxying that forwards /rtc/livekit/* to\n#             the LiveKit JWT service with a verified MXID header.\n#             This is the mechanism that lets the auth service avoid\n#             OpenID tokens, and therefore the one keeping the\n#             `openid` federation resource off the listener above.\n#\n# WARNING: There is no warning for any of this. The server starts, reports\n# healthy, and the call button simply never appears.\n#\n# ---------------------------------------------------------------\n# msc4108 - \"sign in with a QR code\", the SAME SHAPE OF TRAP AS msc4143\n# ---------------------------------------------------------------\n#\n# Without it a recent Element client shows, on the QR sign-in\n# screen, a message that its account provider does not support\n# signing in with a QR code - which reads like an identity-provider\n# problem and is not one. The whole decision is made client-side\n# against THIS flag, in matrix-js-sdk:\n#\n#     if (await client.doesServerSupportUnstableFeature(\"org.matrix.msc4108\"))\n#         return client.http.getUrl(\"/org.matrix.msc4108/rendezvous\", ...)\n#     return this.fallbackRzServer\n#\n# `/_matrix/client/versions` reports `\"org.matrix.msc4108\": false`\n# without this flag, so there is no rendezvous URL, and the SDK\n# raises an unsupported error - and many Element client builds carry\n# no `fallback_rz_server` config key at all, so the homeserver's own\n# endpoint is the only possible source.\n#\n# The flag gates registration of BOTH halves, and neither exists\n# without it:\n#   synapse/rest/client/rendezvous.py   -\u003e MSC4108RendezvousServlet\n#     (POST /_matrix/client/unstable/org.matrix.msc4108/rendezvous)\n#   synapse/rest/synapse/client/__init__.py\n#     -\u003e resources[\"/_synapse/client/rendezvous\"]  (the session channel)\n# Both land on the catch-all HTTPRoute to Synapse; an MAS-delegated\n# auth route typically only claims /login, /logout and /refresh, so\n# no routing change is needed for most deployments.\n#\n# WARNING: TWO HARD CONFIG CONSTRAINTS, both raise ConfigError at startup\n# (synapse/config/experimental.py):\n#\n#   - \"MSC4108 requires matrix_authentication_service to be enabled\"\n#     if MAS-delegated auth (below) is not also turned on.\n#   - \"You cannot have MSC4108 both enabled and delegated at the same\n#     time\". So do NOT also set `msc4108_delegation_endpoint`. That\n#     key points at a THIRD-PARTY rendezvous server and merely\n#     307-redirects to it; hosting the channel directly is the only\n#     option consistent with a non-federated server.\n#\n# WARNING: AND ONE OPERATIONAL CONSTRAINT: the handler is Rust and holds\n# sessions in PROCESS MEMORY - `RendezvousHandler(capacity=100,\n# ttl=60s)` in synapse_rust/rendezvous.pyi, and nothing under\n# synapse/storage mentions rendezvous at all. A second replica would\n# serve the GET for a session the other replica created and the scan\n# would fail intermittently. `replicaCount` MUST stay 1.\nexperimental_features:\n  msc4143_enabled: true\n  msc4502_enabled: true\n  msc4512_enabled: true\n  msc4108_enabled: true\n\n# WARNING: REQUIRED BY ELEMENT CALL, and null by default - which means\n# \"delayed events are not allowed\" and rejects them outright.\n#\n# Element Call registers a DELAYED leave event when joining, so that\n# a participant who crashes or loses connectivity is removed from\n# the call by the server instead of lingering forever as a ghost\n# member.\nmax_event_delay_duration: 24h\n\n# The heartbeat that keeps those delayed events alive runs every ~5s\n# per participant. Synapse's default rc_delayed_event_mgmt is far\n# tighter than that, so a normal call would ratelimit itself and\n# start dropping members. These figures are the ones the Element\n# Call self-hosting guide specifies.\nrc_delayed_event_mgmt:\n  per_second: 1\n  burst_count: 20\n\n# ---------------------------------------------------------------\n# Application services\n# ---------------------------------------------------------------\n#\n# Register an appservice here so Synapse PROXIES /rtc/livekit/* to\n# it (MSC4512) and answers membership questions about it (MSC4502) -\n# e.g. an LiveKit JWT service for Element Call.\n#\n# WARNING: Whatever file is listed here will contain the as_token and\n# hs_token in clear, so it belongs in a SEALED SECRET mounted as a\n# file - not a ConfigMap. The exact same bytes need to be mounted\n# into the appservice's own pod, so the two sides cannot drift\n# apart.\n#\n# WARNING: Synapse REFUSES TO START if any listed file is missing or\n# malformed. Seal the secret BEFORE this line reaches the cluster,\n# or disable the list entirely if no appservice is registered yet.\napp_service_config_files:\n  - /appservices/registration.yaml\n\n# ---------------------------------------------------------------\n# Database\n# ---------------------------------------------------------------\n#\n# NOT here. The `database:` block is written at pod start by the\n# render-db-config initContainer into /conf-rendered/database.yaml\n# and passed as a second --config-path. See the initContainer below\n# for why it cannot live in this file.\n\n# ---------------------------------------------------------------\n# Storage\n# ---------------------------------------------------------------\nmedia_store_path: /data/media_store\nmax_upload_size: 100M\n# The signing key IS the server's identity. See the `secrets` notes\n# further down - it is sealed in git and must never be regenerated.\nsigning_key_path: /secrets/signing.key\n\n# ---------------------------------------------------------------\n# Secrets, all by path\n# ---------------------------------------------------------------\nmacaroon_secret_key_path: /secrets/macaroon_secret_key\nform_secret_path: /secrets/form_secret\nregistration_shared_secret_path: /secrets/registration_shared_secret\n\n# ---------------------------------------------------------------\n# Auth\n# ---------------------------------------------------------------\n#\n# Closed server by default: accounts are created by an admin with\n# register_new_matrix_user, or arrive through SSO. Flip\n# enable_registration on for an open server.\nenable_registration: false\nenable_registration_without_verification: false\n\n# WARNING: Synapse HARD-FAILS AT STARTUP if this is true while\n# `matrix_authentication_service.enabled` is also true (below) - it\n# is not a warning and not a silent no-op (synapse/config/mas.py,\n# check_config_conflicts):\n#\n#     \"Password auth cannot be enabled when OAuth delegation is\n#      enabled\"\n#\n# Set password_config.enabled: true here ONLY if NOT delegating auth\n# to a Matrix Authentication Service (MAS) below - in that\n# arrangement MAS keeps its own local password database instead,\n# and this flag must stay false.\npassword_config:\n  enabled: false\n\n# ---------------------------------------------------------------\n# Room directory\n# ---------------------------------------------------------------\n#\n# WARNING: WITHOUT THIS BLOCK, PUBLISHING A ROOM SILENTLY DOES NOTHING.\n#\n# Modern Synapse denies room-directory publication by default. When\n# `room_list_publication_rules` is absent the rule list is EMPTY,\n# and the check falls off the end of the loop\n# (synapse/config/room_directory.py):\n#\n#     for rule in self._room_list_publication_rules:\n#         if rule.matches(...): return rule.action == \"allow\"\n#     return False\n#\n# `createRoom` with `\"visibility\": \"public\"` still returns 201 and a\n# perfectly good room - it just is not listed. The only symptom is\n# `rooms.is_public = false` in the database.\n#\n# The rule is keyed on USER, not alias, and that is deliberate.\n# Synapse passes the alias list to `matches()` and its own comment\n# notes it \"can be empty for testing room publishing\" - an\n# alias-scoped rule would then fail to match and deny, which is the\n# same silent failure wearing a different hat.\n#\n# Allowing any local account to publish is only safe on a\n# non-federated server with `enable_registration: false`: the only\n# accounts that can exist are the ones an admin created, and the\n# directory is only visible to them. Narrow this rule (or remove it)\n# before opening registration or federation.\nroom_list_publication_rules:\n  - user_id: \"@*:matrix.example.com\"\n    action: allow\n\n# ---------------------------------------------------------------\n# Delegating authentication to a Matrix Authentication Service (MAS)\n# ---------------------------------------------------------------\n#\n# Disabled by default - set `enabled: true` and point `endpoint` at\n# an MAS deployment (e.g. the `mas` chart published alongside this\n# one) to delegate every login/logout/refresh to it, and remove the\n# `password_config`/`oidc_providers` blocks above entirely. See\n# https://element-hq.github.io/matrix-authentication-service/ for\n# the migration this entails (syn2mas).\n#\n# WARNING: `secret_path`, not `secret` - the shared secret should be a\n# sealed Secret, and Synapse refuses a config that sets both.\n#\n# WARNING: The endpoint should be the IN-CLUSTER Service, NOT the public\n# MAS hostname. Going out through a gateway to come straight back in\n# would put the public ingress on the critical path of every single\n# authenticated Matrix request. The public name is only for browsers\n# doing the OAuth dance.\n#\n# WARNING: This value MUST be the plain http:// Service URL even if MAS's\n# own public_base is https://. Those are two different things:\n# public_base is what MAS advertises to clients, this is how Synapse\n# reaches it. They are allowed to disagree and here they must.\n#\n# WARNING: `oidc_providers` (a direct SSO provider block) and\n# `matrix_authentication_service.enabled: true` CANNOT COEXIST -\n# Synapse crashes on startup with \"SSO cannot be enabled when OAuth\n# delegation is enabled\" (synapse/config/mas.py). Use one or the\n# other, never both.\nmatrix_authentication_service:\n  enabled: false\n\n# Prometheus scraping is off by default - enable only alongside a\n# real scrape target; the endpoint is otherwise an unauthenticated\n# extra surface for nothing.\nenable_metrics: false\n\nlog_config: \"/conf/log.config\"\n",
+                  "title": "homeserver.yaml",
+                  "type": "string"
+                },
+                "log.config": {
+                  "default": "version: 1\nformatters:\n  precise:\n    format: '%(asctime)s - %(name)s - %(lineno)d - %(levelname)s - %(request)s - %(message)s'\nhandlers:\n  console:\n    class: logging.StreamHandler\n    formatter: precise\nloggers:\n  synapse.storage.SQL:\n    level: INFO\nroot:\n  level: INFO\n  handlers: [console]\ndisable_existing_loggers: false\n",
+                  "description": "Synapse's stock container log config: everything to stdout, where\n`kubectl logs` and a cluster's log pipeline can see it. Without a\nlog_config Synapse falls back to an internal default and prints a\nwarning on every start.",
+                  "title": "log.config",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "homeserver.yaml",
+                "log.config"
+              ],
+              "title": "data",
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "configMaps",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.\n\nThe render-db-config initContainer below deliberately does NOT appear here:\nit reuses `image` through a tpl'd\n'{{ .Values.image.repository }}:{{ .Values.image.tag }}' so its PyYAML can\nnever drift from the homeserver it renders config for.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres initContainer common.deployment injects\nbecause `postgres.enabled: true` below.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/element-hq/synapse",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.\n\nWARNING: A LONG-POLL ENDPOINT LIVES HERE, AND A GENERIC GATEWAY REQUEST TIMEOUT\nWILL BREAK IT SILENTLY. `/_matrix/client/v3/sync` is a long poll: clients\nask for `timeout=30000` and Synapse correctly holds the connection open for\nup to 30s, answering early only when something actually happens. If a\nconsumer's gateway applies any route timeout shorter than that (many\ndefault to 15s), the gateway hangs up at the halfway point and the client\nsees a mysterious intermittent disconnect that looks client-side and is\nnot. Set `ingress.hosts[].paths[].timeouts.request: 0s` (or a value\ncomfortably above 30s) on the route this chart renders.\n\nA consumer should also NOT put an ExtAuthz/forward-auth policy in front of\nthis route. Matrix clients are not browsers: Element Desktop, Element on\nAndroid/iOS and every bot or bridge speak the client-server API with a\nbearer token and follow no redirect. Putting forward-auth in front of a\nhomeserver breaks all of them at once, including Element Web itself, whose\nXHRs would get HTML back. Authentication happens INSIDE Synapse instead,\nvia its own `password_config`/SSO provider configuration.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "initContainers": {
+      "description": "-------------------------------------------------------------------------\nRendering the database config\n-------------------------------------------------------------------------\n\nWARNING: WHY THIS INITCONTAINER EXISTS AND CANNOT BE REPLACED BY ENV VARS.\n\nSynapse reads plain YAML and does NOT expand environment variables in it.\nCloudNativePG, by design, only ever publishes the password as a Secret - it\nis generated, rotatable, and deliberately not knowable at render time. So\n`common.postgresEnv` cannot wire the two together the way it does for most\nother apps: there is no point in the config file where an env var can be\nreferenced.\n\nThe image has python3 and sed but NO envsubst, NO jq and NO gomplate, so\nthe rendering is done in Python with yaml.safe_dump. That is not a\nstylistic choice: safe_dump quotes and escapes the password correctly\nwhatever CNPG generated, whereas a printf/heredoc would corrupt any\npassword containing a quote, a backslash or a leading `%`.\n",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "initContainers"
+    },
+    "integration": {
+      "description": "Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires\nits own Application name, namespace and write-back target.\n\nNOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see\nthis chart's `common` library dependency for the full field list.",
+      "properties": {
+        "argocdImageUpdater": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "description": "/health is served on every HTTP listener regardless of the `resources`\nlist, so it answers even though only the `client` resource is enabled by\ndefault. It is a static 200 - it says the reactor is alive, not that the\ndatabase is happy, which is exactly what a liveness probe should test.",
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 30,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Media: uploaded images, avatars and thumbnails. Disabled by default - a\nconsuming GitOps repo should promote this to real persistent storage\nthrough its own values override.\n\nWARNING: `mountPath` is the gate in common.persistenceVolumes - an entry\nwithout it creates the PVC and then never mounts it, which looks like a\nworking deploy right up until a restart loses every upload.\n\nWARNING: backup is worth enabling - this is not reconstructible from git or\nfrom the database: the events reference mxc:// URIs whose bytes live only\nhere.",
+      "properties": {
+        "media": {
+          "properties": {
+            "accessModes": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "accessModes",
+              "type": "array"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/data",
+              "title": "mountPath",
+              "type": "string"
+            },
+            "size": {
+              "default": "20Gi",
+              "title": "size",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "accessModes",
+            "size",
+            "mountPath"
+          ],
+          "title": "media",
+          "type": "object"
+        }
+      },
+      "required": [
+        "media"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "description": "Rolls the pod whenever homeserver.yaml changes. Rendered through tpl by\ncommon.deployment. Without it a config edit syncs cleanly and Argo reports\nSynced while the running pod still serves the previous config.",
+      "properties": {
+        "checksum/config": {
+          "default": "{{ toYaml .Values.configMaps | sha256sum }}",
+          "title": "checksum/config",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checksum/config"
+      ],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "WARNING: fsGroup 991 is not cosmetic.\n\n/start.py runs as root, then gosu's to 991:991 before exec'ing Synapse (it\nhardcodes that pair when it finds itself running as uid 0 and no UID env\nvar is set). So the process that must write /data and read /secrets is\n991, not root. fsGroup makes a freshly provisioned volume and the secret\ntmpfs group-owned by 991.",
+      "properties": {
+        "fsGroup": {
+          "default": 991,
+          "title": "fsGroup",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "-------------------------------------------------------------------------\nDatabase - CloudNativePG\n-------------------------------------------------------------------------\n\nDisabled by default. common.postgres creates Cluster `\u003cfullname\u003e-db` and\nCNPG publishes the credentials as Secret `\u003cfullname\u003e-db-app`. They are\nnever written down here.",
+      "properties": {
+        "database": {
+          "default": "synapse",
+          "title": "database",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "localeCType": {
+          "default": "C",
+          "title": "localeCType",
+          "type": "string"
+        },
+        "localeCollate": {
+          "default": "C",
+          "description": "WARNING: MANDATORY AND UNCHANGEABLE AFTER THE FACT, if enabling postgres.\n\nSynapse REFUSES TO START on a database that is not LC_COLLATE=C /\nLC_CTYPE=C. This is not a preference: it resolves room state by\ncomparing strings in byte order, and a locale-aware collation silently\nreorders them.\n\nDo NOT reach for Synapse's `allow_unsafe_locale` to get past the check -\nthat trades a clean refusal for subtly wrong state resolution, which is\nthe worse failure of the two.\n\nWARNING: initdb runs EXACTLY ONCE, at cluster creation. If this is wrong on\nthe first sync, editing it afterwards does NOTHING: the manifest\nchanges, Argo reports Synced, and the database keeps its original\ncollation. The fix at that point is a dump/restore into a brand new\ncluster.",
+          "title": "localeCollate",
+          "type": "string"
+        },
+        "owner": {
+          "default": "synapse",
+          "title": "owner",
+          "type": "string"
+        },
+        "resources": {
+          "properties": {
+            "limits": {
+              "properties": {
+                "memory": {
+                  "default": "2Gi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits",
+              "type": "object"
+            },
+            "requests": {
+              "properties": {
+                "cpu": {
+                  "default": "100m",
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "512Mi",
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests",
+              "type": "object"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "title": "resources",
+          "type": "object"
+        }
+      },
+      "required": [
+        "enabled",
+        "database",
+        "owner",
+        "localeCollate",
+        "localeCType",
+        "resources"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 10,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "description": "WARNING: MAINTENANCE SWITCH - 0 MEANS THE HOMESERVER IS DOWN.\n\nSet to 0 ONLY for a planned migration, and put it back to 1 immediately\nafter - this is the recommended way to stop this app without deleting it.\n\nThis depends on charts/common rendering `replicas:` with a real nil test\nrather than Helm's `default`, which fires on 0 because 0 is an empty\nvalue. Re-verify after touching either file, because the failure is\ncompletely silent:\n\n    helm template synapse . --set replicaCount=0 | grep -A1 '^spec:'",
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "description": "Deliberately NO cpu limit - CFS throttling starves the health handlers\nand surfaces as mysterious probe failures and restarts rather than as\nslowness.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "2Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "100m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "512Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "First start runs the full schema migration against an empty database,\nwhich takes considerably longer than a normal boot. 30 * 10s of grace\nkeeps the liveness probe from killing it half way through.",
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "failureThreshold",
+        "periodSeconds"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "The media store is a ReadWriteOnce volume by default, so two pods can\nnever overlap on it. RollingUpdate would try exactly that and deadlock on\nMulti-Attach.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/conf",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "config",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mountPath": {
+                "default": "/conf-rendered",
+                "title": "mountPath",
+                "type": "string"
+              },
+              "name": {
+                "default": "conf-rendered",
+                "title": "name",
+                "type": "string"
+              },
+              "readOnly": {
+                "default": true,
+                "title": "readOnly",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "mountPath",
+              "readOnly"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "Disabled by default: a consuming GitOps repo supplies its own sealed\nsecrets (signing key, macaroon/form/registration secrets) and appservice\nregistrations through its own values override. See the notes above for\nwhich paths Synapse expects each one at.\n\nWARNING: signing.key is not rotatable, whichever Secret ends up supplying it.\nIt signs every event this server produces; regenerating it invalidates the\nsignature on everything already in the database. Generate it ONCE, seal\nit, and treat losing it as losing the homeserver.",
+      "items": {
+        "anyOf": [
+          {
+            "properties": {
+              "configMap": {
+                "properties": {
+                  "name": {
+                    "default": "synapse-config",
+                    "title": "name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "title": "configMap",
+                "type": "object"
+              },
+              "name": {
+                "default": "config",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "configMap"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "emptyDir": {
+                "required": [],
+                "title": "emptyDir",
+                "type": "object"
+              },
+              "name": {
+                "default": "conf-rendered",
+                "title": "name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "emptyDir"
+            ],
+            "type": "object"
+          }
+        ],
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "integration",
+    "extraImages",
+    "strategyType",
+    "args",
+    "services",
+    "ingress",
+    "configMaps",
+    "postgres",
+    "volumes",
+    "volumeMounts",
+    "persistence",
+    "podSecurityContext",
+    "securityContext",
+    "podAnnotations",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "serviceAccount",
+    "resources",
+    "replicaCount",
+    "autoscaling",
+    "nodeSelector",
+    "tolerations",
+    "affinity"
+  ],
+  "type": "object"
+}

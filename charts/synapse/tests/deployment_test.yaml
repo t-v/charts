@@ -1,0 +1,45 @@
+suite: synapse deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "1.161.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/element-hq/synapse:1.161.0
+
+  - it: passes run as the first CLI argument, not a flag
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[0]
+          value: "run"
+
+  - it: replicaCount 0 actually renders 0 replicas, not Helm's default-fires-on-zero footgun
+    set:
+      replicaCount: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+
+  - it: renders the render-db-config initContainer reusing the main image
+    set:
+      image.repository: ghcr.io/element-hq/synapse
+      image.tag: "1.161.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: render-db-config
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/element-hq/synapse:1.161.0

@@ -1,0 +1,899 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for synapse.
+# This is a YAML-formatted file.
+#
+# Synapse (https://github.com/element-hq/synapse) is the reference Matrix
+# homeserver, written and maintained by Element.
+#
+# EVERY FIELD IN configMaps.config BELOW IS A DEFAULT, not this chart's
+# opinion of what a deployment should look like - a consuming GitOps repo
+# replaces the whole homeserver.yaml through its own values override to
+# match its real server_name, federation posture and auth model. The notes
+# inline explain WHY each setting is shaped the way it is, because that
+# reasoning does not change between deployments even though the values
+# (hostnames, federation choice, auth provider) do.
+#
+# WARNING: server_name IS PERMANENT, whatever a consumer sets it to. It is baked
+# into every user ID, room ID and event a server signs. It cannot be changed
+# later without destroying the homeserver and starting over - there is no
+# rename procedure, and no amount of database surgery makes old events
+# validate under a new name.
+
+image:
+  repository: ghcr.io/element-hq/synapse
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires
+# its own Application name, namespace and write-back target.
+#
+# NOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see
+# this chart's `common` library dependency for the full field list.
+integration:
+  argocdImageUpdater:
+    enabled: false
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+#
+# The render-db-config initContainer below deliberately does NOT appear here:
+# it reuses `image` through a tpl'd
+# '{{ .Values.image.repository }}:{{ .Values.image.tag }}' so its PyYAML can
+# never drift from the homeserver it renders config for.
+extraImages:
+  # busybox for the wait-for-postgres initContainer common.deployment injects
+  # because `postgres.enabled: true` below.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# -- The media store is a ReadWriteOnce volume by default, so two pods can
+# never overlap on it. RollingUpdate would try exactly that and deadlock on
+# Multi-Attach.
+strategyType: Recreate
+
+# ---------------------------------------------------------------------------
+# Entrypoint
+# ---------------------------------------------------------------------------
+#
+# WARNING: THE FIRST ARGUMENT MUST BE `run`.
+#
+# The image's ENTRYPOINT is /start.py, and its very first line is
+#
+#     mode = args[1] if len(args) > 1 else "run"
+#     ...
+#     if mode != "run": error("Unknown execution mode '%s'" % (mode,))
+#
+# so passing `--config-path` as the first arg makes start.py treat the FLAG
+# as the mode and exit with "Unknown execution mode '--config-path'". With no
+# args at all it defaults to `run` but then appends its own
+# $SYNAPSE_CONFIG_DIR/homeserver.yaml, which is not where this chart's config
+# lives.
+#
+# `--config-path` may be repeated; later files override earlier top-level
+# keys. The second one is written at startup by the render-db-config
+# initContainer below, because Synapse does NOT interpolate environment
+# variables in its YAML and the CloudNativePG password only exists as an env
+# var.
+args:
+  - "run"
+  - "--config-path=/conf/homeserver.yaml"
+  - "--config-path=/conf-rendered/database.yaml"
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      # The client-server API. This is the ONLY listener recommended by
+      # default; there is deliberately no 8448 federation listener - see the
+      # homeserver.yaml comments below.
+      - name: http
+        port: 8008
+        protocol: TCP
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: A LONG-POLL ENDPOINT LIVES HERE, AND A GENERIC GATEWAY REQUEST TIMEOUT
+# WILL BREAK IT SILENTLY. `/_matrix/client/v3/sync` is a long poll: clients
+# ask for `timeout=30000` and Synapse correctly holds the connection open for
+# up to 30s, answering early only when something actually happens. If a
+# consumer's gateway applies any route timeout shorter than that (many
+# default to 15s), the gateway hangs up at the halfway point and the client
+# sees a mysterious intermittent disconnect that looks client-side and is
+# not. Set `ingress.hosts[].paths[].timeouts.request: 0s` (or a value
+# comfortably above 30s) on the route this chart renders.
+#
+# A consumer should also NOT put an ExtAuthz/forward-auth policy in front of
+# this route. Matrix clients are not browsers: Element Desktop, Element on
+# Android/iOS and every bot or bridge speak the client-server API with a
+# bearer token and follow no redirect. Putting forward-auth in front of a
+# homeserver breaks all of them at once, including Element Web itself, whose
+# XHRs would get HTML back. Authentication happens INSIDE Synapse instead,
+# via its own `password_config`/SSO provider configuration.
+ingress:
+  enabled: false
+  hosts: []
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+#
+# Rendered by common.configmaps into ConfigMap `<fullname>-config` and
+# mounted at /conf. NOTE: common.configmaps does NOT run its data through
+# `tpl` - it is a plain `toYaml` - so any Jinja-looking text in a replacement
+# homeserver.yaml passes through to Synapse untouched and needs no Helm
+# escaping.
+#
+# NO SECRET APPEARS HERE. Synapse supports a `*_path` variant of every secret
+# option, so each one is read from a file in a sealed Secret mounted at
+# /secrets instead of being inlined into a ConfigMap that anyone with `get
+# configmap` can read.
+configMaps:
+  config:
+    data:
+      homeserver.yaml: |
+        server_name: "matrix.example.com"
+        pid_file: /data/homeserver.pid
+
+        # Required for OIDC/SSO: Synapse builds its own redirect_uri
+        # (<public_baseurl>_synapse/client/oidc/callback) from this, and that
+        # string must match whatever is registered for Synapse's OIDC client
+        # with the identity provider EXACTLY. The trailing slash matters.
+        public_baseurl: "https://matrix.example.com/"
+
+        # Anonymous usage reporting to matrix.org. The key is MANDATORY:
+        # Synapse refuses to start without an explicit yes or no.
+        report_stats: false
+
+        # ---------------------------------------------------------------
+        # WARNING: THE NON-FEDERATION TRIPLE, IF RUNNING A PRIVATE SERVER. ALL
+        # THREE ARE REQUIRED TOGETHER.
+        # ---------------------------------------------------------------
+        #
+        # Any one of these alone leaves the server reachable from the
+        # outside Matrix network in some way:
+        #
+        #   federation_domain_whitelist: []  parses to an EMPTY allowlist,
+        #     which means "federate with nobody". This is not the same as
+        #     omitting the key, which means "federate with everybody".
+        #   send_federation: false           stops outbound traffic
+        #     (transaction sending).
+        #   listener resources: [client]     means the `federation` resource
+        #     is NEVER SERVED AT ALL. Inbound federation requests get a 404
+        #     from a port that does not implement the S2S API.
+        #
+        # Do NOT add an 8448 listener and do NOT add `federation` to the
+        # resource names below if running non-federated. Either one re-opens
+        # the server. Remove this whole block (and the matching
+        # trusted_key_servers/suppress_key_server_warning lines) for a
+        # federating deployment instead.
+        federation_domain_whitelist: []
+        send_federation: false
+        allow_public_rooms_over_federation: false
+
+        # Synapse would otherwise fetch signing keys from matrix.org to
+        # verify remote servers. With no federation there are no remote
+        # servers, so the list is empty - and the warning it prints about an
+        # empty list is suppressed because in this configuration it is not a
+        # mistake.
+        trusted_key_servers: []
+        suppress_key_server_warning: true
+
+        listeners:
+          - port: 8008
+            type: http
+            bind_addresses: ['0.0.0.0']
+            # A TLS-terminating reverse proxy in front should set
+            # X-Forwarded-For / -Proto. Without this every client looks like
+            # it came from the proxy's own IP, which breaks rate limiting
+            # and makes the audit log useless.
+            x_forwarded: true
+            resources:
+              # WARNING: `openid` IS NOT `federation`. ADDING IT DOES NOT RE-OPEN
+              # A NON-FEDERATED SERVER, AND REMOVING IT BREAKS ELEMENT CALL.
+              #
+              # Element Call obtains its SFU token by the OpenID route: the
+              # client mints a short-lived OpenID token over the CLIENT API,
+              # hands it to an LiveKit JWT service, and that service
+              # exchanges it for a user id at
+              #
+              #     GET /_matrix/federation/v1/openid/userinfo
+              #
+              # That path lives under the federation PREFIX, which is why
+              # this looks alarming. It is not the federation RESOURCE.
+              # Verified in synapse/app/homeserver.py::_configure_named_resource:
+              #
+              #     if name == "federation":
+              #         TransportLayerServer(self)            # ALL servlets
+              #     if name == "openid":
+              #         TransportLayerServer(self, servlet_groups=["openid"])
+              #
+              # and synapse/federation/transport/server.py maps that group to
+              # exactly one servlet:
+              #
+              #     "openid": (OpenIdUserInfo,)   ->  /openid/userinfo
+              #
+              # ONE endpoint. It accepts a token this server itself issued
+              # and answers with the local user id. It cannot receive
+              # events, cannot be invited into a room, and pulls nothing
+              # from other servers. The S2S API stays unserved, so a
+              # non-federated server's posture holds in substance.
+              #
+              # Re-check after a Synapse upgrade - the guarantee is the
+              # servlet group map, not this comment:
+              #   podman run --rm --entrypoint python3 <synapse-image> -c \
+              #     "import synapse.federation.transport.server as t, inspect; \
+              #      print([g for g in inspect.getsource(t).split('SERVLET_GROUPS')[1][:400].splitlines()])"
+              #
+              # REMOVAL TRIGGER: delete this the day the Element client in use
+              # speaks MSC4195 exclusively.
+              - names: [client, openid]
+                compress: false
+
+        # Serves /.well-known/matrix/server on this listener. Inert for a
+        # non-federated server but it costs nothing and means a client that
+        # probes the well-known path gets a definite answer rather than a
+        # 404 it has to interpret.
+        serve_server_wellknown: true
+
+        # ---------------------------------------------------------------
+        # WARNING: THE SECOND HALF OF RTC DISCOVERY. WITHOUT IT, OLDER CLIENTS SAY
+        # "Call is not supported ... Error Code: MISSING_MATRIX_RTC_TRANSPORT"
+        # EVEN THOUGH matrix_rtc BELOW IS CORRECT.
+        # ---------------------------------------------------------------
+        #
+        # There are TWO ways a client can find the call backend, and they are
+        # tried in that order (element-web src/stores/CallStore.ts):
+        #
+        #   getConfiguredRTCTransports() {
+        #     const rtcTransports = this.matrixClient?.cachedRtcTransports.get();
+        #     if (rtcTransports || !enableClientWellKnownLookups)
+        #         return rtcTransports ?? [];
+        #     const foci = wellKnown?.["org.matrix.msc4143.rtc_foci"];
+        #     if (foci !== undefined) return foci;
+        #     return [];
+        #   }
+        #
+        #   1. `cachedRtcTransports` - the MSC4143 CS endpoint, populated
+        #      from the `matrix_rtc:` block below. Newer clients only.
+        #   2. `.well-known` `org.matrix.msc4143.rtc_foci` - THIS. The
+        #      fallback for any client too old to know about the endpoint.
+        #
+        # Older Element clients (notably Element Desktop, which has lagged
+        # element-web before) skip straight to the well-known if they have no
+        # `cachedRtcTransports` support at all, found nothing, and refuse to
+        # start a call - with an error that blames the server rather than
+        # the client version, which is what makes it confusing.
+        #
+        # WARNING: Element Desktop does NOT read a web client's config.json either.
+        # It ships its own bundle AND its own config, so nothing in a web
+        # client's deployment can reach it. The well-known is the only
+        # server-side lever that works for every client at once - which is
+        # why this is the right fix rather than pinning a client version.
+        #
+        # The object is deliberately BYTE-IDENTICAL to what the CS endpoint
+        # returns, so the two discovery paths can never disagree. Verify:
+        #   curl -s https://matrix.example.com/.well-known/matrix/client
+        #   curl -s -H "Authorization: Bearer <tok>" \
+        #     https://matrix.example.com/_matrix/client/unstable/org.matrix.msc4143/rtc/transports
+        #
+        # WARNING: `livekit_service_url` is the key the client validates on
+        # (`isLivekitTransportConfig` tests `"livekit_service_url" in o`).
+        # An entry carrying only `url` is silently ignored.
+        #
+        # Synapse merges this with `if key not in result`, so it can never
+        # clobber `m.homeserver` or an MAS `org.matrix.msc2965.authentication`
+        # block - but for the same reason it cannot be used to OVERRIDE them.
+        extra_well_known_client_content:
+          org.matrix.msc4143.rtc_foci:
+            - type: livekit
+              url: "wss://livekit.example.com"
+              livekit_service_url: "https://matrix-rtc.example.com"
+
+        # ---------------------------------------------------------------
+        # MatrixRTC (Element Call)
+        # ---------------------------------------------------------------
+        #
+        # Announces the call backend to clients over
+        # /_matrix/client/unstable/org.matrix.msc4143/rtc/transports.
+        # Without this block the endpoint returns nothing, and Element
+        # decides what to do by ROOM SIZE instead: >2 people get a Jitsi
+        # widget on the public meet.element.io, and every 1:1 or DM falls
+        # through to legacy peer-to-peer WebRTC with no ICE servers - i.e. it
+        # simply fails. This block fixes that asymmetry.
+        #
+        # WARNING: BOTH KEYS ARE SET ON PURPOSE. They are not alternatives.
+        #
+        #   url                 - the SFU WebSocket. Clients that understand
+        #                         it reach the authorization service
+        #                         INDIRECTLY, through the Client-Server API,
+        #                         which is what lets an LiveKit JWT service
+        #                         run as an application service and keeps
+        #                         the `openid` federation resource off the
+        #                         listener above.
+        #
+        #   livekit_service_url - marked deprecated upstream, and still
+        #                         MANDATORY for most deployed Element
+        #                         clients. Verified by grepping a recent
+        #                         element-web bundle:
+        #
+        #                           isLivekitTransportConfig = o =>
+        #                             o.type === "livekit" &&
+        #                             "livekit_service_url" in o
+        #
+        #                         and the call button itself is gated on
+        #                         `.some(s => s.type==="livekit" &&
+        #                         s.livekit_service_url)`. A transport
+        #                         carrying only `url` is INVISIBLE to that
+        #                         client: no error, no button, calls stay
+        #                         broken.
+        #
+        # So dropping the second key does not "modernise" anything - it
+        # turns the feature off for whichever client is actually deployed.
+        # Drop it only once every deployed client speaks MSC4195 exclusively.
+        matrix_rtc:
+          transports:
+            - type: livekit
+              url: "wss://livekit.example.com"
+              livekit_service_url: "https://matrix-rtc.example.com"
+
+        # ---------------------------------------------------------------
+        # WARNING: THE matrix_rtc BLOCK ABOVE IS INERT WITHOUT THESE THREE FLAGS.
+        # ---------------------------------------------------------------
+        #
+        # All three default to FALSE (synapse/config/experimental.py):
+        #
+        #   self.msc4143_enabled = experimental.get("msc4143_enabled", False)
+        #   self.msc4502_enabled = experimental.get("msc4502_enabled", False)
+        #   self.msc4512_enabled = experimental.get("msc4512_enabled", False)
+        #
+        # and each gates a different part of this feature:
+        #
+        #   msc4143 - registers GET /rtc/transports at all. The handler is
+        #             wrapped in `if hs.config.experimental.msc4143_enabled:`
+        #             (synapse/rest/client/matrixrtc.py), so WITHOUT IT the
+        #             endpoint 404s, clients discover no backend, and every
+        #             call silently falls back to the broken behaviour this
+        #             whole block exists to fix. `matrix_rtc:` above parses
+        #             fine and does nothing.
+        #
+        #   msc4502 - the restricted-scope C-S API an appservice uses to ask
+        #             "is this user in this room?" without joining any room.
+        #
+        #   msc4512 - the request proxying that forwards /rtc/livekit/* to
+        #             the LiveKit JWT service with a verified MXID header.
+        #             This is the mechanism that lets the auth service avoid
+        #             OpenID tokens, and therefore the one keeping the
+        #             `openid` federation resource off the listener above.
+        #
+        # WARNING: There is no warning for any of this. The server starts, reports
+        # healthy, and the call button simply never appears.
+        #
+        # ---------------------------------------------------------------
+        # msc4108 - "sign in with a QR code", the SAME SHAPE OF TRAP AS msc4143
+        # ---------------------------------------------------------------
+        #
+        # Without it a recent Element client shows, on the QR sign-in
+        # screen, a message that its account provider does not support
+        # signing in with a QR code - which reads like an identity-provider
+        # problem and is not one. The whole decision is made client-side
+        # against THIS flag, in matrix-js-sdk:
+        #
+        #     if (await client.doesServerSupportUnstableFeature("org.matrix.msc4108"))
+        #         return client.http.getUrl("/org.matrix.msc4108/rendezvous", ...)
+        #     return this.fallbackRzServer
+        #
+        # `/_matrix/client/versions` reports `"org.matrix.msc4108": false`
+        # without this flag, so there is no rendezvous URL, and the SDK
+        # raises an unsupported error - and many Element client builds carry
+        # no `fallback_rz_server` config key at all, so the homeserver's own
+        # endpoint is the only possible source.
+        #
+        # The flag gates registration of BOTH halves, and neither exists
+        # without it:
+        #   synapse/rest/client/rendezvous.py   -> MSC4108RendezvousServlet
+        #     (POST /_matrix/client/unstable/org.matrix.msc4108/rendezvous)
+        #   synapse/rest/synapse/client/__init__.py
+        #     -> resources["/_synapse/client/rendezvous"]  (the session channel)
+        # Both land on the catch-all HTTPRoute to Synapse; an MAS-delegated
+        # auth route typically only claims /login, /logout and /refresh, so
+        # no routing change is needed for most deployments.
+        #
+        # WARNING: TWO HARD CONFIG CONSTRAINTS, both raise ConfigError at startup
+        # (synapse/config/experimental.py):
+        #
+        #   - "MSC4108 requires matrix_authentication_service to be enabled"
+        #     if MAS-delegated auth (below) is not also turned on.
+        #   - "You cannot have MSC4108 both enabled and delegated at the same
+        #     time". So do NOT also set `msc4108_delegation_endpoint`. That
+        #     key points at a THIRD-PARTY rendezvous server and merely
+        #     307-redirects to it; hosting the channel directly is the only
+        #     option consistent with a non-federated server.
+        #
+        # WARNING: AND ONE OPERATIONAL CONSTRAINT: the handler is Rust and holds
+        # sessions in PROCESS MEMORY - `RendezvousHandler(capacity=100,
+        # ttl=60s)` in synapse_rust/rendezvous.pyi, and nothing under
+        # synapse/storage mentions rendezvous at all. A second replica would
+        # serve the GET for a session the other replica created and the scan
+        # would fail intermittently. `replicaCount` MUST stay 1.
+        experimental_features:
+          msc4143_enabled: true
+          msc4502_enabled: true
+          msc4512_enabled: true
+          msc4108_enabled: true
+
+        # WARNING: REQUIRED BY ELEMENT CALL, and null by default - which means
+        # "delayed events are not allowed" and rejects them outright.
+        #
+        # Element Call registers a DELAYED leave event when joining, so that
+        # a participant who crashes or loses connectivity is removed from
+        # the call by the server instead of lingering forever as a ghost
+        # member.
+        max_event_delay_duration: 24h
+
+        # The heartbeat that keeps those delayed events alive runs every ~5s
+        # per participant. Synapse's default rc_delayed_event_mgmt is far
+        # tighter than that, so a normal call would ratelimit itself and
+        # start dropping members. These figures are the ones the Element
+        # Call self-hosting guide specifies.
+        rc_delayed_event_mgmt:
+          per_second: 1
+          burst_count: 20
+
+        # ---------------------------------------------------------------
+        # Application services
+        # ---------------------------------------------------------------
+        #
+        # Register an appservice here so Synapse PROXIES /rtc/livekit/* to
+        # it (MSC4512) and answers membership questions about it (MSC4502) -
+        # e.g. an LiveKit JWT service for Element Call.
+        #
+        # WARNING: Whatever file is listed here will contain the as_token and
+        # hs_token in clear, so it belongs in a SEALED SECRET mounted as a
+        # file - not a ConfigMap. The exact same bytes need to be mounted
+        # into the appservice's own pod, so the two sides cannot drift
+        # apart.
+        #
+        # WARNING: Synapse REFUSES TO START if any listed file is missing or
+        # malformed. Seal the secret BEFORE this line reaches the cluster,
+        # or disable the list entirely if no appservice is registered yet.
+        app_service_config_files:
+          - /appservices/registration.yaml
+
+        # ---------------------------------------------------------------
+        # Database
+        # ---------------------------------------------------------------
+        #
+        # NOT here. The `database:` block is written at pod start by the
+        # render-db-config initContainer into /conf-rendered/database.yaml
+        # and passed as a second --config-path. See the initContainer below
+        # for why it cannot live in this file.
+
+        # ---------------------------------------------------------------
+        # Storage
+        # ---------------------------------------------------------------
+        media_store_path: /data/media_store
+        max_upload_size: 100M
+        # The signing key IS the server's identity. See the `secrets` notes
+        # further down - it is sealed in git and must never be regenerated.
+        signing_key_path: /secrets/signing.key
+
+        # ---------------------------------------------------------------
+        # Secrets, all by path
+        # ---------------------------------------------------------------
+        macaroon_secret_key_path: /secrets/macaroon_secret_key
+        form_secret_path: /secrets/form_secret
+        registration_shared_secret_path: /secrets/registration_shared_secret
+
+        # ---------------------------------------------------------------
+        # Auth
+        # ---------------------------------------------------------------
+        #
+        # Closed server by default: accounts are created by an admin with
+        # register_new_matrix_user, or arrive through SSO. Flip
+        # enable_registration on for an open server.
+        enable_registration: false
+        enable_registration_without_verification: false
+
+        # WARNING: Synapse HARD-FAILS AT STARTUP if this is true while
+        # `matrix_authentication_service.enabled` is also true (below) - it
+        # is not a warning and not a silent no-op (synapse/config/mas.py,
+        # check_config_conflicts):
+        #
+        #     "Password auth cannot be enabled when OAuth delegation is
+        #      enabled"
+        #
+        # Set password_config.enabled: true here ONLY if NOT delegating auth
+        # to a Matrix Authentication Service (MAS) below - in that
+        # arrangement MAS keeps its own local password database instead,
+        # and this flag must stay false.
+        password_config:
+          enabled: false
+
+        # ---------------------------------------------------------------
+        # Room directory
+        # ---------------------------------------------------------------
+        #
+        # WARNING: WITHOUT THIS BLOCK, PUBLISHING A ROOM SILENTLY DOES NOTHING.
+        #
+        # Modern Synapse denies room-directory publication by default. When
+        # `room_list_publication_rules` is absent the rule list is EMPTY,
+        # and the check falls off the end of the loop
+        # (synapse/config/room_directory.py):
+        #
+        #     for rule in self._room_list_publication_rules:
+        #         if rule.matches(...): return rule.action == "allow"
+        #     return False
+        #
+        # `createRoom` with `"visibility": "public"` still returns 201 and a
+        # perfectly good room - it just is not listed. The only symptom is
+        # `rooms.is_public = false` in the database.
+        #
+        # The rule is keyed on USER, not alias, and that is deliberate.
+        # Synapse passes the alias list to `matches()` and its own comment
+        # notes it "can be empty for testing room publishing" - an
+        # alias-scoped rule would then fail to match and deny, which is the
+        # same silent failure wearing a different hat.
+        #
+        # Allowing any local account to publish is only safe on a
+        # non-federated server with `enable_registration: false`: the only
+        # accounts that can exist are the ones an admin created, and the
+        # directory is only visible to them. Narrow this rule (or remove it)
+        # before opening registration or federation.
+        room_list_publication_rules:
+          - user_id: "@*:matrix.example.com"
+            action: allow
+
+        # ---------------------------------------------------------------
+        # Delegating authentication to a Matrix Authentication Service (MAS)
+        # ---------------------------------------------------------------
+        #
+        # Disabled by default - set `enabled: true` and point `endpoint` at
+        # an MAS deployment (e.g. the `mas` chart published alongside this
+        # one) to delegate every login/logout/refresh to it, and remove the
+        # `password_config`/`oidc_providers` blocks above entirely. See
+        # https://element-hq.github.io/matrix-authentication-service/ for
+        # the migration this entails (syn2mas).
+        #
+        # WARNING: `secret_path`, not `secret` - the shared secret should be a
+        # sealed Secret, and Synapse refuses a config that sets both.
+        #
+        # WARNING: The endpoint should be the IN-CLUSTER Service, NOT the public
+        # MAS hostname. Going out through a gateway to come straight back in
+        # would put the public ingress on the critical path of every single
+        # authenticated Matrix request. The public name is only for browsers
+        # doing the OAuth dance.
+        #
+        # WARNING: This value MUST be the plain http:// Service URL even if MAS's
+        # own public_base is https://. Those are two different things:
+        # public_base is what MAS advertises to clients, this is how Synapse
+        # reaches it. They are allowed to disagree and here they must.
+        #
+        # WARNING: `oidc_providers` (a direct SSO provider block) and
+        # `matrix_authentication_service.enabled: true` CANNOT COEXIST -
+        # Synapse crashes on startup with "SSO cannot be enabled when OAuth
+        # delegation is enabled" (synapse/config/mas.py). Use one or the
+        # other, never both.
+        matrix_authentication_service:
+          enabled: false
+
+        # Prometheus scraping is off by default - enable only alongside a
+        # real scrape target; the endpoint is otherwise an unauthenticated
+        # extra surface for nothing.
+        enable_metrics: false
+
+        log_config: "/conf/log.config"
+      # Synapse's stock container log config: everything to stdout, where
+      # `kubectl logs` and a cluster's log pipeline can see it. Without a
+      # log_config Synapse falls back to an internal default and prints a
+      # warning on every start.
+      log.config: |
+        version: 1
+        formatters:
+          precise:
+            format: '%(asctime)s - %(name)s - %(lineno)d - %(levelname)s - %(request)s - %(message)s'
+        handlers:
+          console:
+            class: logging.StreamHandler
+            formatter: precise
+        loggers:
+          synapse.storage.SQL:
+            level: INFO
+        root:
+          level: INFO
+          handlers: [console]
+        disable_existing_loggers: false
+
+# ---------------------------------------------------------------------------
+# Database - CloudNativePG
+# ---------------------------------------------------------------------------
+#
+# Disabled by default. common.postgres creates Cluster `<fullname>-db` and
+# CNPG publishes the credentials as Secret `<fullname>-db-app`. They are
+# never written down here.
+postgres:
+  enabled: false
+  database: synapse
+  owner: synapse
+  # WARNING: MANDATORY AND UNCHANGEABLE AFTER THE FACT, if enabling postgres.
+  #
+  # Synapse REFUSES TO START on a database that is not LC_COLLATE=C /
+  # LC_CTYPE=C. This is not a preference: it resolves room state by
+  # comparing strings in byte order, and a locale-aware collation silently
+  # reorders them.
+  #
+  # Do NOT reach for Synapse's `allow_unsafe_locale` to get past the check -
+  # that trades a clean refusal for subtly wrong state resolution, which is
+  # the worse failure of the two.
+  #
+  # WARNING: initdb runs EXACTLY ONCE, at cluster creation. If this is wrong on
+  # the first sync, editing it afterwards does NOTHING: the manifest
+  # changes, Argo reports Synced, and the database keeps its original
+  # collation. The fix at that point is a dump/restore into a brand new
+  # cluster.
+  localeCollate: "C"
+  localeCType: "C"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+# ---------------------------------------------------------------------------
+# Rendering the database config
+# ---------------------------------------------------------------------------
+#
+# WARNING: WHY THIS INITCONTAINER EXISTS AND CANNOT BE REPLACED BY ENV VARS.
+#
+# Synapse reads plain YAML and does NOT expand environment variables in it.
+# CloudNativePG, by design, only ever publishes the password as a Secret - it
+# is generated, rotatable, and deliberately not knowable at render time. So
+# `common.postgresEnv` cannot wire the two together the way it does for most
+# other apps: there is no point in the config file where an env var can be
+# referenced.
+#
+# The image has python3 and sed but NO envsubst, NO jq and NO gomplate, so
+# the rendering is done in Python with yaml.safe_dump. That is not a
+# stylistic choice: safe_dump quotes and escapes the password correctly
+# whatever CNPG generated, whereas a printf/heredoc would corrupt any
+# password containing a quote, a backslash or a leading `%`.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers:
+  - name: render-db-config
+    # WARNING: The SAME image as the main container - it is the thing that
+    # guarantees PyYAML is present and matches. Values are run through tpl
+    # by common.deployment, so this resolves to whatever digest the image
+    # updater last wrote.
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    imagePullPolicy: IfNotPresent
+    command: ["python3", "-c"]
+    args:
+      - |
+        import os, yaml
+        args = {
+            "user": os.environ["DB_USER"],
+            "password": os.environ["DB_PASSWORD"],
+            "dbname": os.environ["DB_NAME"],
+            "host": os.environ["DB_HOST"],
+            "port": int(os.environ["DB_PORT"]),
+            # Connection pool. Synapse opens cp_max connections and holds
+            # them; CNPG's default max_connections is 100, so this leaves
+            # plenty of headroom for psql and the operator's own probes.
+            "cp_min": 5,
+            "cp_max": 10,
+        }
+        path = "/conf-rendered/database.yaml"
+        with open(path, "w") as f:
+            yaml.safe_dump({"database": {"name": "psycopg2", "args": args}}, f,
+                           default_flow_style=False)
+        # This file contains the database password in clear. The default
+        # 0644 would make it world-readable inside the pod; 0640 keeps it
+        # to root and the fsGroup (991), which is what Synapse runs as
+        # after start.py drops privileges. The emptyDir is setgid'd to
+        # 991 by fsGroup, so the group on a root-created file is already
+        # correct.
+        os.chmod(path, 0o640)
+        # Report rather than assume - this is the only evidence the file
+        # was written, and it deliberately never prints the password.
+        print("render-db-config: wrote %s -> %s@%s:%s/%s"
+              % (path, args["user"], args["host"], args["port"], args["dbname"]))
+    env:
+      # Mapped by hand rather than via common.postgresEnv because the names
+      # here are consumed by the script above, not by Synapse.
+      - name: DB_HOST
+        valueFrom:
+          secretKeyRef:
+            name: synapse-db-app
+            key: host
+      - name: DB_PORT
+        valueFrom:
+          secretKeyRef:
+            name: synapse-db-app
+            key: port
+      - name: DB_NAME
+        valueFrom:
+          secretKeyRef:
+            name: synapse-db-app
+            key: dbname
+      - name: DB_USER
+        valueFrom:
+          secretKeyRef:
+            name: synapse-db-app
+            key: username
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: synapse-db-app
+            key: password
+    volumeMounts:
+      - name: conf-rendered
+        mountPath: /conf-rendered
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+
+# -- Disabled by default: a consuming GitOps repo supplies its own sealed
+# secrets (signing key, macaroon/form/registration secrets) and appservice
+# registrations through its own values override. See the notes above for
+# which paths Synapse expects each one at.
+#
+# WARNING: signing.key is not rotatable, whichever Secret ends up supplying it.
+# It signs every event this server produces; regenerating it invalidates the
+# signature on everything already in the database. Generate it ONCE, seal
+# it, and treat losing it as losing the homeserver.
+volumes:
+  - name: config
+    configMap:
+      name: synapse-config
+  # Written by render-db-config, read by Synapse. emptyDir rather than a
+  # projected volume because its content depends on a Secret value that
+  # only exists at runtime.
+  - name: conf-rendered
+    emptyDir: {}
+volumeMounts:
+  - name: config
+    mountPath: /conf
+    readOnly: true
+  - name: conf-rendered
+    mountPath: /conf-rendered
+    readOnly: true
+
+# -- Media: uploaded images, avatars and thumbnails. Disabled by default - a
+# consuming GitOps repo should promote this to real persistent storage
+# through its own values override.
+#
+# WARNING: `mountPath` is the gate in common.persistenceVolumes - an entry
+# without it creates the PVC and then never mounts it, which looks like a
+# working deploy right up until a restart loses every upload.
+#
+# WARNING: backup is worth enabling - this is not reconstructible from git or
+# from the database: the events reference mxc:// URIs whose bytes live only
+# here.
+persistence:
+  media:
+    enabled: false
+    accessModes: ['ReadWriteOnce']
+    size: 20Gi
+    mountPath: "/data"
+
+# -- WARNING: fsGroup 991 is not cosmetic.
+#
+# /start.py runs as root, then gosu's to 991:991 before exec'ing Synapse (it
+# hardcodes that pair when it finds itself running as uid 0 and no UID env
+# var is set). So the process that must write /data and read /secrets is
+# 991, not root. fsGroup makes a freshly provisioned volume and the secret
+# tmpfs group-owned by 991.
+podSecurityContext:
+  fsGroup: 991
+securityContext: {}
+
+# -- Rolls the pod whenever homeserver.yaml changes. Rendered through tpl by
+# common.deployment. Without it a config edit syncs cleanly and Argo reports
+# Synced while the running pod still serves the previous config.
+podAnnotations:
+  checksum/config: '{{ toYaml .Values.configMaps | sha256sum }}'
+
+# -- /health is served on every HTTP listener regardless of the `resources`
+# list, so it answers even though only the `client` resource is enabled by
+# default. It is a static 200 - it says the reactor is alive, not that the
+# database is happy, which is exactly what a liveness probe should test.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 10
+# -- First start runs the full schema migration against an empty database,
+# which takes considerably longer than a normal boot. 30 * 10s of grace
+# keeps the liveness probe from killing it half way through.
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  failureThreshold: 30
+  periodSeconds: 10
+
+serviceAccount:
+  create: true
+  automount: false
+
+# -- Deliberately NO cpu limit - CFS throttling starves the health handlers
+# and surfaces as mysterious probe failures and restarts rather than as
+# slowness.
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+# -- WARNING: MAINTENANCE SWITCH - 0 MEANS THE HOMESERVER IS DOWN.
+#
+# Set to 0 ONLY for a planned migration, and put it back to 1 immediately
+# after - this is the recommended way to stop this app without deleting it.
+#
+# This depends on charts/common rendering `replicas:` with a real nil test
+# rather than Helm's `default`, which fires on 0 because 0 is an empty
+# value. Re-verify after touching either file, because the failure is
+# completely silent:
+#
+#     helm template synapse . --set replicaCount=0 | grep -A1 '^spec:'
+replicaCount: 1
+
+# -- Must be present even when false: common.deployment reads
+# .Values.autoscaling.enabled with no nil guard.
+#
+# And it should stay false permanently in any deployment. Synapse's main
+# process is not horizontally scalable - running two replicas against one
+# database corrupts the stream positions. Scaling out means the worker
+# architecture, which is a different chart shape entirely.
+#
+# A second, quieter reason once msc4108 is enabled: the QR sign-in
+# rendezvous channel is held in PROCESS MEMORY, not in Postgres. Two
+# replicas would split those sessions and QR logins would fail
+# intermittently - the worst failure mode, because it looks like a flaky
+# camera.
+#
+# WARNING: autoscaling.enabled: true would REMOVE the `replicas:` field entirely
+# and with it the maintenance switch above.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
