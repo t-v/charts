@@ -1,0 +1,23 @@
+suite: sonarr postgres
+templates:
+  - templates/postgres.yaml
+tests:
+  - it: renders no Cluster by default (postgres.enabled is false)
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a CNPG Cluster when enabled
+    set:
+      postgres:
+        enabled: true
+        storageClass: standard
+        size: 1Gi
+    asserts:
+      - documentIndex: 0
+        isKind:
+          of: Cluster
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-sonarr-db
