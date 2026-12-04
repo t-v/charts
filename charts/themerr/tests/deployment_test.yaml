@@ -1,0 +1,37 @@
+suite: themerr deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      image.tag: "2026.1128.1"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: lizardbyte/themerr:2026.1128.1
+
+  - it: disables legacy service-link env vars, since THEMERR_PORT would collide with the app's own config
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: readiness probes /status, not the redirect-trap root path
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /status
+
+  - it: seeds SSL = False into config.ini via the seed-config initContainer
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: seed-config

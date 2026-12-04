@@ -1,0 +1,684 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "autoscaling": {
+      "description": "Single replica regardless: SQLite on an RWO volume cannot be shared.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 100,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "WARNING: Kubernetes injects `\u003cSERVICE\u003e_*` variables for every Service\nin the namespace, built from the UPPERCASED SERVICE NAME. If a\nconsumer's release name happens to match its own env-var parsing prefix\n(as `themerr` does for `THEMERR_*` settings, e.g. THEMERR_TOKEN_KEY_FILE\nabove), the injected service-link variables collide with the app's own\nconfig scheme - the same class of bug documented on this organization's\nlivekit and lldap charts. Disabling service links costs nothing here and\ncloses that trap before it springs.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Additional environment variables appended after `env`, for templates\nthat build on a chart's own env list without restating it.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "alpine": {
+          "description": "The seed-config initContainer below. Only busybox/coreutils surface\nis touched (test, cat, chown, chmod, grep).",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/alpine",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "3.22",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "alpine",
+          "type": "object"
+        }
+      },
+      "required": [
+        "alpine"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The themerr image. LizardByte publishes this on Docker Hub; ghcr.io is\nNOT a usable alternative today - verified, the anonymous token request\nfor ghcr.io/lizardbyte/themerr is refused and the package page 404s,\nwhich is a hard ImagePullBackOff rather than a rate limit. Re-check\npackage visibility before switching registries.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "lizardbyte/themerr",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "Gateway API HTTPRoute configuration. Disabled by default - a consuming\nGitOps repo supplies a real hostname through its own values override.\n\nWARNING: a tile is a LINK, which is all that works here: Themerr's web UI\nsends frame-busting headers and refuses to render inside an iframe, so\nno embedded/widget variant of a dashboard tile can ever work.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "initContainers": {
+      "description": "-------------------------------------------------------------------------\nHTTPS ON THE SINGLE PORT, AND WHY THIS SEEDS A CONFIG FILE THE APP OWNS\n-------------------------------------------------------------------------\n\nThemerr serves the web UI over HTTPS WITH A SELF-SIGNED CERTIFICATE by\ndefault (`SSL = True`, section `[Network]`). That is a problem at the\nedge, not in the app: a typical gateway forwards to a backend as plain\nHTTP unless a BackendTLSPolicy says otherwise, and such a policy must pin\na CA plus a hostname to verify against. The certificate here is\ngenerated by the app at runtime and is not in git, so there is nothing\nto pin - the policy would have to be re-written every time the app\nregenerated its cert. Double TLS also buys nothing on a pod network that\nis already only reachable through the gateway.\n\nSo: CHOSEN APPROACH IS PLAIN HTTP ON THE BACKEND, with `SSL = False`\nseeded into /config/config.ini.\n\nWARNING: There are NO environment-variable overrides for Themerr\nsettings. Config is a ConfigObj INI the app owns and rewrites at\nruntime. This initContainer seeds it ONLY WHEN ABSENT, never edits it,\nnever overwrites it - after the first start the app owns the file\ncompletely.\n\nWARNING: This is a one-time effect on an EMPTY volume. If\n/config/config.ini already exists - restored volume, or someone exec'd\nin - this container prints what it found and changes nothing. Check its\nlog before assuming the setting is in place:\n\n  kubectl -n \u003cnamespace\u003e logs deploy/\u003crelease\u003e -c seed-config\n",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "initContainers"
+    },
+    "integration": {
+      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
+      "properties": {
+        "argocdImageUpdater": {
+          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
+          "properties": {
+            "applicationName": {
+              "default": "",
+              "description": "Name of the Argo CD Application to match. Usually the chart name.",
+              "title": "applicationName",
+              "type": "string"
+            },
+            "defaultTag": {
+              "default": "",
+              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
+              "title": "defaultTag",
+              "type": "string"
+            },
+            "defaultUpdateStrategy": {
+              "default": "digest",
+              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
+              "enum": [
+                "digest",
+                "semver",
+                "name",
+                "latest"
+              ],
+              "required": [],
+              "title": "defaultUpdateStrategy"
+            },
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "images": {
+              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "images"
+            },
+            "primaryAlias": {
+              "default": "",
+              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
+              "title": "primaryAlias",
+              "type": "string"
+            },
+            "targetNamespace": {
+              "default": "argocd",
+              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
+              "title": "targetNamespace",
+              "type": "string"
+            },
+            "writeBackConfig": {
+              "additionalProperties": true,
+              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
+              "required": [],
+              "title": "writeBackConfig"
+            }
+          },
+          "required": [
+            "targetNamespace",
+            "applicationName",
+            "defaultTag",
+            "primaryAlias"
+          ],
+          "title": "argocdImageUpdater",
+          "type": "object"
+        }
+      },
+      "required": [
+        "argocdImageUpdater"
+      ],
+      "title": "integration",
+      "type": "object"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: |                      # passed as the single arg to command\n      echo \"do the thing\"\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
+      "required": [],
+      "title": "jobs"
+    },
+    "livenessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "tcpSocket": {
+          "properties": {
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "port"
+          ],
+          "title": "tcpSocket",
+          "type": "object"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tcpSocket",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "/config holds the SQLite database, config.ini and the logs. Disabled\nby default - a consuming GitOps repo should promote this to real\npersistent storage through its own values override.\n\nWARNING: prefer a block-device-backed storage class over an NFS share\nthis is SQLite, and SQLite over NFS depends on lock semantics nobody\nshould be betting a database on.\n\nWARNING: backing this up is not decoration if real credentials end up\nhere. The database holds the media server API key and OAuth tokens for\nevery signed-in server, encrypted with the token key below. Losing the\nvolume means re-adding every server by hand.",
+      "properties": {
+        "config": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "mountPath": {
+              "default": "/config",
+              "title": "mountPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "mountPath"
+          ],
+          "title": "config",
+          "type": "object"
+        }
+      },
+      "required": [
+        "config"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "fsGroup makes an empty config volume and a 0440 secret file\nreadable/writable by the uid/gid the container drops to. Harmless if a\nfuture image stays root.",
+      "properties": {
+        "fsGroup": {
+          "default": 1000,
+          "title": "fsGroup",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fsGroup"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/status",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 15,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "resources": {
+      "description": "Deliberately NO cpu limit - CFS throttling starves health handlers\nand shows up as mysterious probe failures and restarts, not as\nslowness.\n\nWARNING: the memory ceiling is headroom, not a measurement. The work\nthis app does is yt-dlp plus a bundled Deno runtime solving YouTube's\nchallenge, a workload class known to OOM at lower limits elsewhere. If\nit is ever killed (reason OOMKilled, exit 137 - NOT a liveness-probe\nevent, which is the kubelet dialling an already-dead process), bound\nthe concurrency before raising this again.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "1Gi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "50m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "256Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "securityPolicies": {
+      "description": "Authelia-style ExtAuthz SecurityPolicy support, keyed by HTTPRoute\nname (see common.securitypolicy). Disabled by default - a consuming\nGitOps repo supplying its own auth proxy enables this against its own\nExtAuthz service.\n\nWORTH DOING EVEN THOUGH THE APP HAS ITS OWN LOGIN, for two reasons:\n  1. The one-time setup link the first container start prints is valid\n     until used, and only printed to the container console. Between\n     first start and that first login the app is a hostname on the\n     public internet with an open enrolment link - ExtAuthz closes that\n     window.\n  2. The app stores the Jellyfin/Plex API key and OAuth tokens for\n     every signed-in media server. A single app-level auth bug would\n     otherwise be the whole of the protection; with ExtAuthz in front\n     it is only half of it.\n\nWARNING: THIS COVERS THE HTTPROUTE, NOT THE PORT. Everything - web UI,\nAPI and the Jellyfin connector plugin repository - is served on one\nport. The split that keeps the connector working is ROUTED vs\nIN-CLUSTER, not one port vs another: the media server fetches\n/jellyfin/connector/manifest.json over cluster DNS, which never\ntraverses the gateway and never meets this policy - required, since a\n.NET plugin-repository client cannot follow an auth-proxy redirect.",
+      "properties": {
+        "main": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "securityPolicies",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "description": "ONE port, not two. It serves the web UI, the API *and* the Jellyfin\nconnector repository.\n\nWARNING: DO NOT expose a second \"connector-only\" port. Upstream\ndocuments a companion HTTP-only port for when the admin UI runs HTTPS\nwith a self-signed certificate the media server's .NET client refuses\nto trust - but nothing ever listens on it once SSL is seeded off (see\nthe seed-config initContainer below), and a Service endpoint entry with\nno listening socket behind it causes a silent connection hang rather\nthan a fast refusal.",
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "THE SPLIT HERE IS DELIBERATE AND IT GUARDS THE SSL DECISION BELOW.\n\nliveness/startup are TCP, readiness is HTTP. If /config/config.ini ever\nends up with `SSL = True` (the upstream default - see seed-config), the\nport speaks TLS and an HTTP probe gets a handshake it cannot parse:\n\n  TCP probe   -\u003e still passes (the socket is open)      -\u003e NO restart loop\n  HTTP probe  -\u003e fails                                  -\u003e pod stays 0/1\n\nwhich is a visible, inspectable 0/1 pod plus an HTTPRoute with no\nendpoints, instead of a crash loop that hides the cause.\n\nWARNING: READINESS PROBES `/status`, NOT `/`. This is verified, and `/`\nis a trap. `/` 302s to `/login`, which 302s to `/setup` while no admin\naccount exists, and `/setup` answers 403 without the one-time setup\ntoken. The kubelet FOLLOWS those redirects, so it lands on the 403 and\nthe pod never goes Ready - which is a DEADLOCK, not a slow start: an\nunready pod is absent from the Service's endpoints, so the HTTPRoute has\nnothing to route to and the web UI needed to create that admin account\nis unreachable.\n\n`/status` is the endpoint upstream's own container healthcheck uses, it\nis declared for GET and HEAD, and it is the ONLY route upstream's own\nAPI docs exempt from the bearer-auth requirement - independent of login\nand setup state, which is exactly what a readiness probe needs.\n\nWARNING: It is also plain HTTP only because the init container seeds\nSSL = False. Flipping SSL back on in Settings \u003e Network serves HTTPS on\nthis same port and this probe starts failing - change the scheme here\nif that is ever done.",
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "description": "5 minutes. First start unpacks the bundled Deno/yt-dlp runtime and\ncreates the SQLite database; this is headroom, not a measurement.",
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "tcpSocket": {
+          "properties": {
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "port"
+          ],
+          "title": "tcpSocket",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tcpSocket",
+        "periodSeconds",
+        "failureThreshold"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "Recreate, not RollingUpdate.\n\n/config is typically a ReadWriteOnce volume, so a second pod cannot\nattach it while the first still holds it: RollingUpdate waits for the\nnew pod to be Ready and the new pod waits for a volume that will never\ndetach.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "items": {
+        "required": []
+      },
+      "title": "volumeMounts",
+      "type": "array"
+    },
+    "volumes": {
+      "description": "The Fernet key that encrypts stored media-server credentials. Empty\nby default - a consuming GitOps repo seals its own token key as a\nSecret and references it here.\n\nWARNING: IT MUST LIVE OUTSIDE /config. Themerr reads it from the path in\nTHEMERR_TOKEN_KEY_FILE and will generate an EPHEMERAL one if the file is\nmissing - which looks fine until the next restart, when every media\nserver has to be signed in again because nothing can decrypt the stored\ntokens. Keeping it in git (sealed) rather than on the PVC means a volume\nrebuild does not invalidate the credentials either. Rotating it is NOT a\ncosmetic change: it invalidates every stored token.",
+      "items": {
+        "required": []
+      },
+      "title": "volumes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "strategyType",
+    "securityPolicies",
+    "services",
+    "ingress",
+    "startupProbe",
+    "livenessProbe",
+    "readinessProbe",
+    "persistence",
+    "volumes",
+    "volumeMounts",
+    "serviceAccount",
+    "enableServiceLinks",
+    "podSecurityContext",
+    "resources",
+    "autoscaling",
+    "nodeSelector",
+    "tolerations",
+    "affinity",
+    "securityContext"
+  ],
+  "type": "object"
+}
