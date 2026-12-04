@@ -1,0 +1,296 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for speedtest-tracker.
+# This is a YAML-formatted file.
+#
+# Speedtest Tracker runs scheduled internet speed tests via the Ookla
+# Speedtest CLI and stores the history in Postgres. See
+# https://speedtest-tracker.dev/.
+
+# -- The speedtest-tracker image. See
+# https://github.com/linuxserver/docker-speedtest-tracker/pkgs/container/speedtest-tracker.
+image:
+  repository: ghcr.io/linuxserver/speedtest-tracker
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# like `image` above - see the `common` library chart's values.
+#
+# The reset-admin-password initContainer below deliberately does NOT get its
+# own entry here: it reuses `image` through a tpl'd
+# '{{ .Values.image.repository }}:{{ .Values.image.tag }}' so its php and psql
+# can never come from a different build than the app itself.
+extraImages:
+  # -- busybox for the wait-for-postgres initContainer common.deployment
+  # injects from the `dependencies:` entry below.
+  dependencyWait:
+    repository: mirror.gcr.io/busybox
+    tag: "1.37"
+
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 80
+        protocol: TCP
+
+# -- Prometheus metrics. Disabled by default.
+#
+# WARNING: the path is /prometheus. It is NOT /metrics, and it is NOT under
+# /api - both return 404 on the live app. The exporter is switched on
+# inside the app itself (`prometheus_enabled` in its settings table), not
+# by an env var.
+#
+# WARNING: these are GAUGES REFLECTING THE LATEST RESULT ONLY, republished
+# unchanged until the next scheduled test. A 60s scrape interval therefore
+# records the same value repeatedly between tests. Alert on the value
+# itself; rate() and increase() over these series are meaningless.
+serviceMonitors:
+  main:
+    enabled: false
+    path: /prometheus
+    interval: 60s
+
+# -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
+# GitOps repo supplies a real hostname through its own values override.
+#
+# WARNING: Speedtest Tracker has no SSO of its own - see the admin-password
+# initContainer below for how this chart handles the "forgot password,
+# mail is unconfigured" lockout trap instead.
+ingress:
+  enabled: false
+  hosts: []
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  - name: PUID
+    value: "99"
+  - name: PGID
+    value: "100"
+  # -- Application key. REQUIRED - Laravel refuses to start without one.
+  # Generate with `php artisan key:generate --show` from the running
+  # container, or any APP_KEY generator that produces a base64: value in
+  # the expected format.
+  - name: APP_KEY
+    value: "base64:CHANGE_ME_GENERATE_A_REAL_KEY"
+  - name: DISPLAY_TIMEZONE
+    value: "UTC"
+  - name: APP_TIMEZONE
+    value: "UTC"
+  # -- Postgres connection. Disabled/placeholder by default - a consuming
+  # GitOps repo wires this at its own CNPG Cluster's generated Secret, or
+  # at a hand-run Postgres instance. Hand-mapped as separate DB_* vars
+  # rather than one DATABASE_URL, since this is the shape Laravel's own
+  # config/database.php reads natively.
+  - name: DB_CONNECTION
+    value: pgsql
+  - name: DB_HOST
+    value: "CHANGEME"
+  - name: DB_PORT
+    value: "5432"
+  - name: DB_DATABASE
+    value: "speedtest"
+  - name: DB_USERNAME
+    value: "speedtest"
+  - name: DB_PASSWORD
+    value: "CHANGEME"
+  # -- APP_URL/ASSET_URL must match the public URL EXACTLY - a mismatch
+  # breaks asset loading and CSRF-protected form submissions. A consuming
+  # GitOps repo overrides both to its real hostname.
+  - name: APP_URL
+    value: "http://localhost"
+  - name: ASSET_URL
+    value: "http://localhost"
+  - name: SPEEDTEST_SCHEDULE
+    value: "0 * * * *"
+  - name: PRUNE_RESULTS_OLDER_THAN
+    value: "90"
+
+livenessProbe:
+  tcpSocket:
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+readinessProbe:
+  tcpSocket:
+    port: http
+  timeoutSeconds: 10
+  initialDelaySeconds: 30
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+
+# -- Block startup until Postgres answers. Disabled by default - a
+# consuming GitOps repo enabling its own Postgres should add an entry
+# naming that Cluster's -rw service, e.g.:
+#
+#   dependencies:
+#     - name: postgres
+#       host: <release>-db-rw
+#       port: 5432
+dependencies: []
+
+# -- Library/download volumes. Empty by default - a consuming GitOps repo
+# mounts its own volumes here through its own values override (for
+# example a TLS CA certificate for a Postgres connection requiring SSL).
+volumes: []
+volumeMounts: []
+
+# -- Config storage. Disabled by default - a consuming GitOps repo should
+# promote this to real persistent storage through its own values
+# override.
+persistence:
+  config:
+    enabled: false
+    mountPath: "/config"
+
+serviceAccount:
+  create: true
+  automount: true
+
+# -- Deliberately NO cpu limit - CFS throttling starves health handlers
+# and shows up as mysterious probe failures and restarts, not as
+# slowness.
+resources:
+  requests:
+    cpu: 10m
+    memory: 224Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+
+# -- Admin password, made declarative. Disabled by default - a consuming
+# GitOps repo enabling this must also set the matching env vars above.
+#
+# WHY THIS EXISTS. Speedtest Tracker authenticates against a bcrypt hash
+# in its own `users` table and nothing else - it has no SSO, and if
+# mail.php is unconfigured the "forgot password" link sends nothing. That
+# combination means a forgotten password locks the account out
+# permanently, with the data intact and unreachable. Sealing the
+# credential into git makes the account recoverable from the repository
+# like everything else.
+#
+# WARNING: AN initContainer, NOT a bootstrap PostSync hook - and that is a
+# correctness decision, not a style one. Argo diffs live-vs-desired on
+# NON-hook manifests, so a commit that only adds a hook renders no diff,
+# no sync operation happens, and the hook never fires while the app sits
+# Synced and Healthy. An initContainer is part of the Deployment, so it
+# both triggers the sync and reruns on every pod start - the stronger
+# guarantee anyway: the password is correct whenever the app is actually
+# running, not merely at the moment someone last synced.
+#
+# It runs AFTER the `dependencies:` wait above - common.deployment emits
+# dependency waits first - so Postgres is already reachable by this
+# point.
+#
+# WARNING: THIS MAKES GIT AUTHORITATIVE. Changing the password in the
+# app's own UI is reverted the next time the pod restarts.
+#
+# WARNING: It only ever UPDATES an existing row; it will not create a
+# user. If the address in the secret matches nothing it fails loudly -
+# and because this is an initContainer, failing loudly means
+# CrashLoopBackOff rather than a silent no-op. That is deliberate: a typo
+# that quietly created a second admin account would be worse.
+#
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+initContainers: []
+# - name: reset-admin-password
+#   # The app's OWN image, not a generic one. It carries both tools this
+#   # needs - /usr/bin/php to compute a bcrypt hash in precisely the
+#   # format Laravel expects, and /usr/bin/psql to write it.
+#   image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+#   imagePullPolicy: IfNotPresent
+#   command: ['/bin/bash', '-c']
+#   args:
+#     - |
+#       set -euo pipefail
+#
+#       export PGPASSWORD="$DB_PASSWORD"
+#       PSQL=(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USERNAME" -d "$DB_DATABASE" -tAq -v ON_ERROR_STOP=1)
+#
+#       # Single-quote doubling: the email is data from a Secret, not a literal.
+#       email_sql="${ADMIN_EMAIL//\'/\'\'}"
+#
+#       current="$("${PSQL[@]}" -c "select password from users where email = '${email_sql}'")"
+#       if [ -z "$current" ]; then
+#         echo "no user with email ${ADMIN_EMAIL}; refusing to create one"
+#         "${PSQL[@]}" -c "select email from users" | sed 's/^/  known address: /'
+#         exit 1
+#       fi
+#
+#       # Idempotence. Verify BEFORE writing - bcrypt salts every hash, so
+#       # hashing the same password twice never produces the same string and a
+#       # plain string comparison would rewrite the row on every single start.
+#       if CURRENT_HASH="$current" php -r 'exit(password_verify(getenv("ADMIN_PASSWORD"), getenv("CURRENT_HASH")) ? 0 : 1);'; then
+#         echo "password for ${ADMIN_EMAIL} already matches the sealed value"
+#         exit 0
+#       fi
+#
+#       # cost 12 matches what the app itself produces for its existing rows.
+#       new="$(php -r 'echo password_hash(getenv("ADMIN_PASSWORD"), PASSWORD_BCRYPT, ["cost" => 12]);')"
+#       case "$new" in
+#         '$2y$12$'?*) ;;
+#         *) echo "unexpected hash format from php; refusing to write"; exit 1 ;;
+#       esac
+#
+#       "${PSQL[@]}" -c "update users set password = '${new}', updated_at = now() where email = '${email_sql}'"
+#       echo "password for ${ADMIN_EMAIL} reset from the sealed secret"
+#   env:
+#     - name: ADMIN_EMAIL
+#       valueFrom:
+#         secretKeyRef:
+#           name: speedtest-tracker-admin
+#           key: email
+#     - name: ADMIN_PASSWORD
+#       valueFrom:
+#         secretKeyRef:
+#           name: speedtest-tracker-admin
+#           key: password
+#     - name: DB_HOST
+#       value: "CHANGEME"
+#     - name: DB_PORT
+#       value: "5432"
+#     - name: DB_DATABASE
+#       value: "speedtest"
+#     - name: DB_USERNAME
+#       value: "speedtest"
+#     - name: DB_PASSWORD
+#       value: "CHANGEME"
+#   resources:
+#     requests:
+#       cpu: 10m
+#       memory: 64Mi
+#     limits:
+#       memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}
