@@ -326,6 +326,7 @@ socialProviders: "allauth.socialaccount.providers.openid_connect"
 # Disabled by default - a consuming GitOps repo supplies real
 # FLOPPY_WEBHOOK_TOKEN/FLOPPY_WEBHOOK_USER values (from a Secret) through
 # its own values override before enabling this.
+# @default -- see values.yaml
 bootstrap:
   enabled: false
   # Floppy's own image: this runs manage.py against Floppy's models, so it

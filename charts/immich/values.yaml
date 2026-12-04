@@ -209,21 +209,19 @@ components:
         value: "6379"
       - name: TZ
         value: "UTC"
+    # -- Builds the runtime config from the ConfigMap plus the OAuth
+    # client secret, if OIDC is configured. The two are kept apart on
+    # purpose: the ConfigMap stays readable in git and in `kubectl get`,
+    # while the secret only ever exists inside the pod. Immich has no
+    # way to read a secret from a file, so they have to be combined
+    # somewhere - this is the last point before it reaches the server.
+    # @default -- see values.yaml
     # @schema
     # items:
     #   type: object
     #   additionalProperties: true
     # @schema
     initContainers:
-      # Builds the runtime config from the ConfigMap plus the OAuth client
-      # secret, if OIDC is configured.
-      #
-      # The two are kept apart on purpose: the ConfigMap stays readable in
-      # git and in `kubectl get`, while the secret only ever exists inside
-      # the pod. Immich has no way to read a secret from a file, so they
-      # have to be combined somewhere - this is the last point before it
-      # starts.
-      #
       # Runs AFTER the dependency waits that common.deployment injects,
       # which is the order that matters: no point rendering config for a
       # database that is not up.

@@ -45,45 +45,7 @@ Kubernetes: `>=1.23.0-0`
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"mirror.gcr.io/revenz/fileflows","tag":""}` | The FileFlows image. See https://hub.docker.com/r/revenz/fileflows.  `stable` rather than `latest` on purpose. Upstream publishes both: `latest` is updated daily-to-weekly and explicitly documented as possibly carrying experimental or unstable changes, while `stable` is the tested release, cut roughly monthly. There is little reason to ride the unstable channel for a transcoder that rewrites media in place. |
 | ingress.enabled | bool | `false` |  |
 | ingress.hosts | list | `[]` |  |
-| jobs.library-integrity.activeDeadlineSeconds | int | `3600` |  |
-| jobs.library-integrity.args[0] | string | `"/scripts/library-integrity.py"` |  |
-| jobs.library-integrity.backoffLimit | int | `2` |  |
-| jobs.library-integrity.command[0] | string | `"python3"` |  |
-| jobs.library-integrity.concurrencyPolicy | string | `"Forbid"` |  |
-| jobs.library-integrity.enabled | bool | `false` |  |
-| jobs.library-integrity.env[0].name | string | `"PYTHONUNBUFFERED"` |  |
-| jobs.library-integrity.env[0].value | string | `"1"` |  |
-| jobs.library-integrity.env[1].name | string | `"SCAN_ROOTS"` |  |
-| jobs.library-integrity.env[1].value | string | `"/media"` |  |
-| jobs.library-integrity.env[2].name | string | `"APPRISE_URL"` |  |
-| jobs.library-integrity.env[2].value | string | `""` |  |
-| jobs.library-integrity.env[3].name | string | `"APPRISE_TAG"` |  |
-| jobs.library-integrity.env[3].value | string | `""` |  |
-| jobs.library-integrity.image | string | `"{{ include \"common.imageRef\" (dict \"ctx\" . \"key\" \"integrity\") }}"` |  |
-| jobs.library-integrity.kind | string | `"CronJob"` |  |
-| jobs.library-integrity.resources.limits.memory | string | `"256Mi"` |  |
-| jobs.library-integrity.resources.requests.cpu | string | `"50m"` |  |
-| jobs.library-integrity.resources.requests.memory | string | `"64Mi"` |  |
-| jobs.library-integrity.restartPolicy | string | `"OnFailure"` |  |
-| jobs.library-integrity.schedule | string | `"0 5 * * 0"` |  |
-| jobs.library-integrity.volumeMounts[0].mountPath | string | `"/scripts"` |  |
-| jobs.library-integrity.volumeMounts[0].name | string | `"scripts"` |  |
-| jobs.library-integrity.volumes[0].configMap.defaultMode | int | `365` |  |
-| jobs.library-integrity.volumes[0].configMap.name | string | `"{{ include \"common.fullname\" . }}-scripts"` |  |
-| jobs.library-integrity.volumes[0].name | string | `"scripts"` |  |
-| jobs.seed-flows.enabled | bool | `true` |  |
-| jobs.seed-flows.hook | string | `"PostSync"` |  |
-| jobs.seed-flows.image | string | `"{{ include \"common.imageRef\" (dict \"ctx\" . \"key\" \"seed\") }}"` |  |
-| jobs.seed-flows.kind | string | `"Job"` |  |
-| jobs.seed-flows.resources.limits.memory | string | `"128Mi"` |  |
-| jobs.seed-flows.resources.requests.cpu | string | `"10m"` |  |
-| jobs.seed-flows.resources.requests.memory | string | `"32Mi"` |  |
-| jobs.seed-flows.restartPolicy | string | `"OnFailure"` |  |
-| jobs.seed-flows.script | string | `"set -eu\nAPI=\"http://localhost:5000\"\n\necho \"waiting for FileFlows to answer...\"\ni=0\nuntil curl -sf --max-time 5 \"$API/api/status\" >/dev/null 2>&1; do\n  i=$((i+1))\n  [ \"$i\" -ge 60 ] && { echo \"FileFlows did not come up after 5 minutes\"; exit 1; }\n  sleep 5\ndone\necho \"FileFlows is up\"\n\nrc=0\nfor f in /flows/*.json; do\n  [ -e \"$f\" ] || continue\n  name=$(basename \"$f\")\n  # PUT, not POST: POST is 405 on this API, and PUT upserts on the Uid\n  # embedded in the document.\n  code=$(curl -s -o /tmp/out -w '%{http_code}' --max-time 30 \\\n           -X PUT -H 'Content-Type: application/json' \\\n           --data @\"$f\" \"$API/api/flow\")\n  if [ \"$code\" = \"200\" ]; then\n    echo \"ok   $name\"\n  else\n    echo \"FAIL $name (HTTP $code)\"\n    head -c 300 /tmp/out; echo\n    rc=1\n  fi\ndone\nexit $rc\n"` |  |
-| jobs.seed-flows.volumeMounts[0].mountPath | string | `"/flows"` |  |
-| jobs.seed-flows.volumeMounts[0].name | string | `"flows"` |  |
-| jobs.seed-flows.volumes[0].configMap.name | string | `"fileflows-flows"` |  |
-| jobs.seed-flows.volumes[0].name | string | `"flows"` |  |
+| jobs | object | see values.yaml | The seed-flows PostSync hook waits for the FileFlows API, then PUTs the flows from files/*.json so a fresh install starts with them already configured. |
 | livenessProbe.failureThreshold | int | `5` |  |
 | livenessProbe.httpGet.path | string | `"/"` |  |
 | livenessProbe.httpGet.port | string | `"http"` |  |

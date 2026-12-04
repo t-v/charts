@@ -94,18 +94,7 @@ Kubernetes: `>=1.23.0-0`
 | components.server.env[8].value | string | `"immich-redis.immich.svc.cluster.local"` |  |
 | components.server.env[9].name | string | `"REDIS_PORT"` |  |
 | components.server.env[9].value | string | `"6379"` |  |
-| components.server.initContainers[0].args[0] | string | `"const fs = require('fs');\nconst cfg = JSON.parse(fs.readFileSync('/config-src/immich.json', 'utf8'));\nif (cfg.oauth && process.env.OAUTH_CLIENT_SECRET) {\n  cfg.oauth.clientSecret = process.env.OAUTH_CLIENT_SECRET;\n}\nfs.writeFileSync('/config/immich.json', JSON.stringify(cfg, null, 2));\nconsole.log('rendered immich.json, oauth.enabled =', cfg.oauth && cfg.oauth.enabled);\n"` |  |
-| components.server.initContainers[0].command[0] | string | `"node"` |  |
-| components.server.initContainers[0].command[1] | string | `"-e"` |  |
-| components.server.initContainers[0].env[0].name | string | `"OAUTH_CLIENT_SECRET"` |  |
-| components.server.initContainers[0].env[0].value | string | `""` |  |
-| components.server.initContainers[0].image | string | `"{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"` |  |
-| components.server.initContainers[0].name | string | `"render-config"` |  |
-| components.server.initContainers[0].volumeMounts[0].mountPath | string | `"/config-src"` |  |
-| components.server.initContainers[0].volumeMounts[0].name | string | `"config-src"` |  |
-| components.server.initContainers[0].volumeMounts[0].readOnly | bool | `true` |  |
-| components.server.initContainers[0].volumeMounts[1].mountPath | string | `"/config"` |  |
-| components.server.initContainers[0].volumeMounts[1].name | string | `"config"` |  |
+| components.server.initContainers | list | see values.yaml | Builds the runtime config from the ConfigMap plus the OAuth client secret, if OIDC is configured. The two are kept apart on purpose: the ConfigMap stays readable in git and in `kubectl get`, while the secret only ever exists inside the pod. Immich has no way to read a secret from a file, so they have to be combined somewhere - this is the last point before it reaches the server. @schema items:   type: object   additionalProperties: true @schema |
 | components.server.livenessProbe.failureThreshold | int | `5` |  |
 | components.server.livenessProbe.httpGet.path | string | `"/api/server/ping"` |  |
 | components.server.livenessProbe.httpGet.port | string | `"http"` |  |

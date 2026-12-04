@@ -296,6 +296,7 @@
       "type": "object"
     },
     "jobs": {
+      "description": "The seed-flows PostSync hook waits for the FileFlows API, then PUTs\nthe flows from files/*.json so a fresh install starts with them\nalready configured.",
       "properties": {
         "library-integrity": {
           "description": "Periodic read-only sweep for unplayable files. See the docstring in\nfiles/library-integrity.py for why this is a byte scan and not ffprobe,\nand why it does not ask Radarr/Sonarr.\n\nIt REPORTS ONLY - disabled by default, and the example media mounts\nbelow are readOnly, so even enabled it cannot delete anything itself;\nremoving files from a real library stays a human decision. Findings are\nposted to Apprise if `APPRISE_URL` is set; the full list is always in\nthe job log.",

@@ -408,6 +408,7 @@
               "title": "env"
             },
             "initContainers": {
+              "description": "Builds the runtime config from the ConfigMap plus the OAuth\nclient secret, if OIDC is configured. The two are kept apart on\npurpose: the ConfigMap stays readable in git and in `kubectl get`,\nwhile the secret only ever exists inside the pod. Immich has no\nway to read a secret from a file, so they have to be combined\nsomewhere - this is the last point before it reaches the server.",
               "items": {
                 "additionalProperties": true,
                 "required": [],

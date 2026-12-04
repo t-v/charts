@@ -271,6 +271,10 @@ autoscaling:
 # Apprise (or any Apprise-API-compatible) instance.
 appriseUrl: "http://apprise.example.com:8000/notify/example"
 
+# -- The seed-flows PostSync hook waits for the FileFlows API, then PUTs
+# the flows from files/*.json so a fresh install starts with them
+# already configured.
+# @default -- see values.yaml
 jobs:
   seed-flows:
     enabled: true
