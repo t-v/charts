@@ -454,8 +454,7 @@ integration:
 #     image: quay.io/curl/curl:8.22.0
 #     imagePullPolicy: IfNotPresent
 #     command: ["/bin/sh", "-c"]
-#     script: |                      # passed as the single arg to command
-#       echo "do the thing"
+#     script: "echo \"do the thing\""  # passed as the single arg to command
 #     args: []                       # alternative to script
 #     env: []
 #     envFrom: []

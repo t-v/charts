@@ -74,6 +74,7 @@ ingress:
 # `customMenu.host` to its own Service address (the MetalLB IP or
 # similar clients fetch the menu from during PXE, before any DNS search
 # domain is reliable) and replace `content` with its own menu.
+# @default -- see values.yaml
 customMenu:
   enabled: false
   host: "0.0.0.0"
@@ -226,6 +227,7 @@ initContainers:
 # re-copies it. Without this a menu edit updates the ConfigMap, a GitOps
 # tool reports Synced, and the share keeps serving the previous menu
 # until something else restarts the pod.
+# @default -- see values.yaml
 podAnnotations:
   checksum/menu: '{{ toYaml .Values.customMenu | sha256sum }}'
 
