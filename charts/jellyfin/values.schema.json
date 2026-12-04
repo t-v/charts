@@ -367,6 +367,7 @@
       "type": "object"
     },
     "initContainers": {
+      "description": "Four init containers that seed Jellyfin's config volume on an empty\ninstall and keep it in step afterwards: install-plugins (fetches and\npins plugin versions from plugins.tsv), seed-plugin-configs (writes\neach plugin's own config XML, with secrets merged in from a separate\nmount), seed-branding (copies branding.xml) and seed-webindex\n(patches Jellyfin's own index.html, for example to inject a custom\nscript or stylesheet). See each one's own comments in values.yaml for\nwhy it exists and what \"seed, never overwrite\" means for that file.",
       "items": {
         "additionalProperties": true,
         "required": [],
@@ -456,7 +457,7 @@
       "type": "object"
     },
     "jobs": {
-      "description": "Jellyfin backup automation, disabled by default.\n\nWhy CronJobs rather than a Jellyfin setting: Jellyfin 12's backup API\n(POST /Backup/Create) is on-demand only. It has no scheduler and no\nretention policy, so both have to live here. A consuming GitOps repo\nenables these and supplies real NFS/storage mounts, a real API key\nSecret, and schedules that do not collide with the rest of its backup\nwindow.",
+      "description": "Jellyfin backup automation, disabled by default. CronJobs rather\nthan a Jellyfin setting: Jellyfin 12's backup API (POST\n/Backup/Create) is on-demand only, with no scheduler and no retention\npolicy, so both have to live here. backup-db takes frequent,\nsmall, database-only backups; backup-full takes rarer, full backups\nincluding media metadata and config. A consuming GitOps repo enables\nthese and supplies real NFS/storage mounts, a real API key Secret,\nand schedules that do not collide with the rest of its backup\nwindow.",
       "properties": {
         "backup-db": {
           "properties": {
@@ -915,7 +916,7 @@
       "type": "object"
     },
     "podAnnotations": {
-      "description": "Rolls the pod when the branding or web assets change.\n\nWARNING: Not optional, and the failure without it is quiet. branding.xml is\nwritten onto the PVC by the seed-branding initContainer, which only runs\nat pod start, and the web assets are materialised into an emptyDir by\nthe same container. Editing either without this would leave a GitOps\ncontroller reporting Synced while the running pod still serves the\nprevious logo and CSS.",
+      "description": "Rolls the pod when the branding or web assets change. Not optional,\nand the failure without it is quiet: branding.xml is written onto the\nPVC by the seed-branding initContainer, which only runs at pod start,\nand the web assets are materialised into an emptyDir by the same\ncontainer. Editing either without this would leave a GitOps\ncontroller reporting Synced while the running pod still serves the\nprevious logo and CSS.",
       "properties": {
         "backup.velero.io/backup-volumes": {
           "default": "",

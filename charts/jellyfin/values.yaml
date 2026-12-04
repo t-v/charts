@@ -55,14 +55,14 @@ replicaCount: 1
 # a volume that will not detach.
 strategyType: Recreate
 
-# Rolls the pod when the branding or web assets change.
-#
-# WARNING: Not optional, and the failure without it is quiet. branding.xml is
-# written onto the PVC by the seed-branding initContainer, which only runs
-# at pod start, and the web assets are materialised into an emptyDir by
-# the same container. Editing either without this would leave a GitOps
+# -- Rolls the pod when the branding or web assets change. Not optional,
+# and the failure without it is quiet: branding.xml is written onto the
+# PVC by the seed-branding initContainer, which only runs at pod start,
+# and the web assets are materialised into an emptyDir by the same
+# container. Editing either without this would leave a GitOps
 # controller reporting Synced while the running pod still serves the
 # previous logo and CSS.
+# @default -- see values.yaml
 podAnnotations:
   checksum/branding: '{{ toYaml .Values.branding | sha256sum }}'
   checksum/webassets: '{{ toYaml .Values.webAssets | sha256sum }}'
@@ -340,6 +340,15 @@ pluginConfigs:
   # plugin-configs ConfigMap for it, not the whole chart.
   managed: []
 
+# -- Four init containers that seed Jellyfin's config volume on an empty
+# install and keep it in step afterwards: install-plugins (fetches and
+# pins plugin versions from plugins.tsv), seed-plugin-configs (writes
+# each plugin's own config XML, with secrets merged in from a separate
+# mount), seed-branding (copies branding.xml) and seed-webindex
+# (patches Jellyfin's own index.html, for example to inject a custom
+# script or stylesheet). See each one's own comments in values.yaml for
+# why it exists and what "seed, never overwrite" means for that file.
+# @default -- see values.yaml
 # @schema
 # items:
 #   type: object
@@ -772,14 +781,16 @@ initContainers:
       - name: web-index
         mountPath: /web-index
 
-# Jellyfin backup automation, disabled by default.
-#
-# Why CronJobs rather than a Jellyfin setting: Jellyfin 12's backup API
-# (POST /Backup/Create) is on-demand only. It has no scheduler and no
-# retention policy, so both have to live here. A consuming GitOps repo
-# enables these and supplies real NFS/storage mounts, a real API key
-# Secret, and schedules that do not collide with the rest of its backup
+# -- Jellyfin backup automation, disabled by default. CronJobs rather
+# than a Jellyfin setting: Jellyfin 12's backup API (POST
+# /Backup/Create) is on-demand only, with no scheduler and no retention
+# policy, so both have to live here. backup-db takes frequent,
+# small, database-only backups; backup-full takes rarer, full backups
+# including media metadata and config. A consuming GitOps repo enables
+# these and supplies real NFS/storage mounts, a real API key Secret,
+# and schedules that do not collide with the rest of its backup
 # window.
+# @default -- see values.yaml
 jobs:
   backup-db:
     enabled: false
