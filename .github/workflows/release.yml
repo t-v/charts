@@ -151,8 +151,24 @@ jobs:
             # creates an ANNOTATED tag and opens an editor for the message,
             # which has no terminal to write to here and hangs the job.
             git tag -m "$tag" "$tag"
-            git push origin "$tag"
           done
+          # Create every tag first, then push them in ONE call. Pushing inside
+          # the loop opens a separate connection per chart, and a release that
+          # touches the whole repo - a common-chart change does exactly that -
+          # makes 50+ of them back to back. GitHub answers with a secondary
+          # rate limit that surfaces as a bare
+          #
+          #   ! [remote rejected] element-v0.2.5 -> element-v0.2.5 (failed)
+          #
+          # with no reason given, which reads like a tag conflict and is not
+          # one. It killed a release after 244 successful tag pushes, leaving
+          # the bump commit on main with most of its tags created - the exact
+          # split state the concurrency comment above is trying to avoid.
+          #
+          # --atomic so a genuine rejection fails the whole push rather than
+          # leaving tags half-created: partial tag state is what makes
+          # bump-versions.sh re-bump from a stale base on the next run.
+          git push --atomic origin --tags
 
   publish:
     needs: bump-and-tag
