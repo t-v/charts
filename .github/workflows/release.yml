@@ -74,7 +74,7 @@ jobs:
     outputs:
       charts: ${{ steps.bump.outputs.charts }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # Pin to the exact commit validate.yml validated - not whatever
           # main has become since (another push could have landed in the
@@ -162,11 +162,11 @@ jobs:
       matrix:
         chart: ${{ fromJson(needs.bump-and-tag.outputs.charts) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: main # the bump-and-tag commit just pushed
 
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -185,7 +185,7 @@ jobs:
 
       - name: Install oras
         if: hashFiles(format('charts/{0}/artifacthub-repo.yml', matrix.chart)) != ''
-        uses: oras-project/setup-oras@v1
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
 
       - name: Log in to GHCR (oras)
         # A SEPARATE login, not a reuse of `helm registry login` above.
@@ -222,9 +222,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           version: ${{ env.HELM_VERSION }}
 
