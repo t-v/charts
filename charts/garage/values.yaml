@@ -58,6 +58,37 @@ garage:
   # file inside recent timestamped directories, not just an empty directory
   # (which indicates the snapshot attempt itself failed silently).
   metadataAutoSnapshotInterval: "6h"
+  # -- Sync metadata writes to disk. Unset leaves Garage's default (false).
+  #
+  # ⚠️ The default is only safe in a MULTI-NODE cluster. With
+  # metadata_fsync = false, LMDB runs with MDB_NOMETASYNC + MDB_NOSYNC and
+  # never flushes, so an unclean stop can leave a torn transaction. Garage's
+  # documentation accepts that risk explicitly because "the corrupted data
+  # file can always be deleted and reconstructed from the other nodes in the
+  # cluster".
+  #
+  # A single-node deployment (replicationFactor 1, singleNode true) has no
+  # other node to reconstruct from, so that assumption does not hold and the
+  # only recovery is metadataAutoSnapshotInterval above - which costs
+  # everything written since the last snapshot. Set this to true for any
+  # single-node install; the cost is a drop in write throughput, because
+  # Garage syncs several times per PutObject.
+  #
+  # dataFsync is a separate, heavier setting for the data blocks themselves.
+  # Garage's own reference configuration leaves it false even when metadata
+  # fsync is on, because a lost block is recoverable where lost metadata is
+  # not.
+  # @schema
+  # type: [boolean, "null"]
+  # required: false
+  # @schema
+  metadataFsync: null
+  # -- Sync data block writes to disk. Unset leaves Garage's default (false).
+  # @schema
+  # type: [boolean, "null"]
+  # required: false
+  # @schema
+  dataFsync: null
   # -- Port used for node-to-node RPC
   rpcBindAddr: "[::]:3901"
   # -- If not given, a random secret will be generated and stored in a Secret object

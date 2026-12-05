@@ -20,6 +20,17 @@ data:
 
     compression_level = {{ .Values.garage.compressionLevel }}
 
+    {{- /* sin: emitted only when explicitly set to a bool, so an existing
+           install that never set these keeps Garage's own defaults and its
+           rendered config does not change. */}}
+    {{- if kindIs "bool" .Values.garage.metadataFsync }}
+    metadata_fsync = {{ .Values.garage.metadataFsync }}
+    {{- end }}
+
+    {{- if kindIs "bool" .Values.garage.dataFsync }}
+    data_fsync = {{ .Values.garage.dataFsync }}
+    {{- end }}
+
     {{- if .Values.garage.metadataAutoSnapshotInterval }}
     metadata_auto_snapshot_interval = {{ .Values.garage.metadataAutoSnapshotInterval | quote }}
     {{- end }}

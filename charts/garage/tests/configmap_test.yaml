@@ -29,3 +29,49 @@ tests:
       - matchRegex:
           path: data["garage.toml"]
           pattern: '\[kubernetes_discovery\]'
+
+  # metadata_fsync guards against LMDB corruption on a single-node install,
+  # where there is no second node to reconstruct a torn metadata DB from.
+  # It must stay ABSENT unless explicitly set, so adding the key does not
+  # change the rendered config of an existing install.
+  - it: omits both fsync keys by default
+    asserts:
+      - notMatchRegex:
+          path: data["garage.toml"]
+          pattern: 'metadata_fsync'
+      - notMatchRegex:
+          path: data["garage.toml"]
+          pattern: '(?m)^\s*data_fsync'
+
+  - it: emits metadata_fsync when set to true
+    set:
+      garage.metadataFsync: true
+    asserts:
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'metadata_fsync = true'
+      # Anchored: "metadata_fsync" CONTAINS "data_fsync", so an unanchored
+      # pattern matches the line above and asserts nothing.
+      - notMatchRegex:
+          path: data["garage.toml"]
+          pattern: '(?m)^\s*data_fsync'
+
+  - it: emits metadata_fsync = false when explicitly disabled
+    set:
+      garage.metadataFsync: false
+    asserts:
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'metadata_fsync = false'
+
+  - it: emits data_fsync independently of metadata_fsync
+    set:
+      garage.metadataFsync: true
+      garage.dataFsync: true
+    asserts:
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'metadata_fsync = true'
+      - matchRegex:
+          path: data["garage.toml"]
+          pattern: 'data_fsync = true'
