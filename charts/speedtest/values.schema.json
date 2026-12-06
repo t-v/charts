@@ -276,12 +276,12 @@
       "type": "object"
     },
     "livenessProbe": {
-      "description": "Probes.\n\n⚠️ `/v1/health`, NOT `/health`. Every route this app serves is under\n`/v1`, verified against the strings in the shipped binary rather than\nassumed from the bare `/health` that also appears in it (that one belongs\nto a vendored gRPC/Dapr dependency, not to this app's router). A probe on\n`/health` gets a 404, which the kubelet counts as a failure, and the pod\nrestart-loops while the app itself is perfectly healthy.\n\nIt answers before any user exists and without authentication, so it stays\nusable as a readiness gate with OIDC on.",
+      "description": "Probes.\n\n⚠️ `/health`, NOT `/v1/health`, and this was measured against a running\npod rather than inferred. Both strings are present in the binary and the\nAPI routes really are under `/v1`, so `/v1/health` looks like the obvious\nchoice - it returns 404. The health endpoint is mounted at the ROOT,\nbeside `/`, outside the versioned API:\n\n  /           200\n  /health     200\n  /v1/health  404\n\nA probe on the wrong one restart-loops a perfectly healthy pod, and the\nonly symptom is `HTTP probe failed with statuscode: 404` in the events -\nthe app logs nothing, because nothing is wrong with it.\n\nIt answers before any user exists and without authentication, so it stays\nusable as a readiness gate with OIDC on.",
       "properties": {
         "httpGet": {
           "properties": {
             "path": {
-              "default": "/v1/health",
+              "default": "/health",
               "title": "path",
               "type": "string"
             },
@@ -387,7 +387,7 @@
         "httpGet": {
           "properties": {
             "path": {
-              "default": "/v1/health",
+              "default": "/health",
               "title": "path",
               "type": "string"
             },
@@ -602,7 +602,7 @@
         "httpGet": {
           "properties": {
             "path": {
-              "default": "/v1/health",
+              "default": "/health",
               "title": "path",
               "type": "string"
             },

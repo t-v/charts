@@ -24,21 +24,23 @@ tests:
           path: spec.template.spec.containers[0].image
           value: ghcr.io/henrywhitaker3/speedtest-tracker:v2@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
 
-  - it: probes /v1/health, not /health
-    # Every route this app serves is under /v1. A probe on a bare /health
-    # gets a 404 and restart-loops a healthy pod, so this is pinned.
+  - it: probes /health, not /v1/health
+    # Measured against a running pod: /health is 200 and /v1/health is 404.
+    # The health endpoint sits at the root, outside the versioned API, even
+    # though every other route is under /v1. Getting this backwards
+    # restart-loops a healthy pod with no application-level symptom.
     set:
       acceptEula: true
     asserts:
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /v1/health
+          value: /health
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-          value: /v1/health
+          value: /health
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-          value: /v1/health
+          value: /health
 
   - it: sets DB_DRIVER=postgres whenever postgres is enabled
     # Without this the app defaults to sqlite and treats DB_URL as a

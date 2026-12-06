@@ -52,7 +52,7 @@ Kubernetes: `>=1.23.0-0`
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"ghcr.io/henrywhitaker3/speedtest-tracker","tag":""}` | The Speedtest Tracker image. See https://github.com/henrywhitaker3/Speedtest-Tracker/pkgs/container/speedtest-tracker.  ⚠️ There is NO `latest` tag on this package - only `v2` and digests. Pulling `latest` fails with `not found`, which reads like a registry outage and is not one. |
 | ingress.enabled | bool | `false` |  |
 | ingress.hosts | list | `[]` |  |
-| livenessProbe.httpGet.path | string | `"/v1/health"` |  |
+| livenessProbe.httpGet.path | string | `"/health"` |  |
 | livenessProbe.httpGet.port | string | `"http"` |  |
 | livenessProbe.initialDelaySeconds | int | `15` |  |
 | livenessProbe.periodSeconds | int | `30` |  |
@@ -64,7 +64,7 @@ Kubernetes: `>=1.23.0-0`
 | podLabels | object | `{}` |  |
 | podSecurityContext | object | `{}` |  |
 | postgres | object | `{"enabled":false,"envUrlName":"DB_URL"}` | PostgreSQL. CloudNativePG generates the credentials and publishes them as `<fullname>-db-app`; they are never written down here or in a SealedSecret.  `envUrlName: DB_URL` maps CNPG's ready-made `uri` key straight onto the variable this app reads, so no per-key mapping is needed. CNPG emits a `postgresql://` URI and the app's pgx driver accepts that scheme as-is.  ⚠️ `DB_DRIVER` must be set to `postgres` alongside this. The app defaults to `sqlite` and will quietly ignore `DB_URL`'s scheme, creating a SQLite file literally named after the connection string.  Disabled by default - a consuming GitOps repo should enable this (and point storageClass/backup at real infrastructure) through its own values override. See `postgres` in the `common` library chart's values for the full shape. |
-| readinessProbe.httpGet.path | string | `"/v1/health"` |  |
+| readinessProbe.httpGet.path | string | `"/health"` |  |
 | readinessProbe.httpGet.port | string | `"http"` |  |
 | readinessProbe.initialDelaySeconds | int | `5` |  |
 | readinessProbe.periodSeconds | int | `10` |  |
@@ -84,7 +84,7 @@ Kubernetes: `>=1.23.0-0`
 | services.main.ports[0].protocol | string | `"TCP"` |  |
 | services.main.type | string | `"ClusterIP"` |  |
 | startupProbe.failureThreshold | int | `30` |  |
-| startupProbe.httpGet.path | string | `"/v1/health"` |  |
+| startupProbe.httpGet.path | string | `"/health"` |  |
 | startupProbe.httpGet.port | string | `"http"` |  |
 | startupProbe.periodSeconds | int | `10` |  |
 | strategyType | string | `"Recreate"` |  |

@@ -163,25 +163,32 @@ extraEnv: []
 
 # Probes.
 #
-# ⚠️ `/v1/health`, NOT `/health`. Every route this app serves is under
-# `/v1`, verified against the strings in the shipped binary rather than
-# assumed from the bare `/health` that also appears in it (that one belongs
-# to a vendored gRPC/Dapr dependency, not to this app's router). A probe on
-# `/health` gets a 404, which the kubelet counts as a failure, and the pod
-# restart-loops while the app itself is perfectly healthy.
+# ⚠️ `/health`, NOT `/v1/health`, and this was measured against a running
+# pod rather than inferred. Both strings are present in the binary and the
+# API routes really are under `/v1`, so `/v1/health` looks like the obvious
+# choice - it returns 404. The health endpoint is mounted at the ROOT,
+# beside `/`, outside the versioned API:
+#
+#   /           200
+#   /health     200
+#   /v1/health  404
+#
+# A probe on the wrong one restart-loops a perfectly healthy pod, and the
+# only symptom is `HTTP probe failed with statuscode: 404` in the events -
+# the app logs nothing, because nothing is wrong with it.
 #
 # It answers before any user exists and without authentication, so it stays
 # usable as a readiness gate with OIDC on.
 livenessProbe:
   httpGet:
-    path: /v1/health
+    path: /health
     port: http
   initialDelaySeconds: 15
   periodSeconds: 30
   timeoutSeconds: 10
 readinessProbe:
   httpGet:
-    path: /v1/health
+    path: /health
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10
@@ -190,7 +197,7 @@ readinessProbe:
 # starts counting failures against it.
 startupProbe:
   httpGet:
-    path: /v1/health
+    path: /health
     port: http
   failureThreshold: 30
   periodSeconds: 10
