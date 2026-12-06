@@ -160,7 +160,16 @@ ImagePullBackOff.
 {{- fail (printf "common.imageRef: no repository for image %q - set extraImages.%s.repository in the chart's values.yaml, or pass defaultRepository" $key $key) -}}
 {{- end -}}
 {{- $tag := $entry.tag | default .defaultTag | default "latest" -}}
+{{- /* A defaultDigest belongs to the defaultRepository and defaultTag it was
+       written for. Applying it to an entry that overrode either would paste
+       one image's digest onto another's name and render something that can
+       never be pulled - verified: overriding only the repository produced
+       alpine:3.22@<busybox digest>. So the fallback applies ONLY when the
+       caller took both defaults. */ -}}
 {{- $digest := $entry.digest | default "" -}}
+{{- if and (not $digest) (not $entry.repository) (not $entry.tag) -}}
+{{- $digest = .defaultDigest | default "" -}}
+{{- end -}}
 {{- if $digest -}}
 {{- printf "%s:%s@%s" $repository ($tag | toString) ($digest | toString) -}}
 {{- else -}}

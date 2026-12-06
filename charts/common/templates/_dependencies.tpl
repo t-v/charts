@@ -83,7 +83,12 @@ harder to diagnose. The app's own restart behaviour remains the backstop.
        of `default` regardless of which one wins. */ -}}
 {{- $waitImage := .Values.dependencyWaitImage -}}
 {{- if not $waitImage -}}
-{{- $waitImage = include "common.imageRef" (dict "ctx" . "key" "dependencyWait" "defaultRepository" "mirror.gcr.io/library/busybox" "defaultTag" "1.37") -}}
+{{- /* The default carries a DIGEST as well as a tag. Without it an app that
+       never declares extraImages.dependencyWait runs an unpinned busybox,
+       which is most of them - the wait container is injected automatically.
+       `defaultDigest` is only a fallback: an app that declares the entry
+       itself supplies its own, and Flux maintains that one. */ -}}
+{{- $waitImage = include "common.imageRef" (dict "ctx" . "key" "dependencyWait" "defaultRepository" "mirror.gcr.io/library/busybox" "defaultTag" "1.37" "defaultDigest" "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec") -}}
 {{- end -}}
 
 {{- range $w := $waits }}

@@ -43,7 +43,7 @@ spec:
              other image, but with a default so no chart has to declare one for
              a hook Argo never applies - add `extraImages.test` to a chart to
              pin or track it there. */}}
-      image: {{ include "common.imageRef" (dict "ctx" . "key" "test" "defaultRepository" "mirror.gcr.io/library/busybox" "defaultTag" "1.37") | quote }}
+      image: {{ include "common.imageRef" (dict "ctx" . "key" "test" "defaultRepository" "mirror.gcr.io/library/busybox" "defaultTag" "1.37" "defaultDigest" "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec") | quote }}
       command: ['wget']
       args:
         - '--spider'  # Only check HTTP response, don't download content
