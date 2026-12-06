@@ -1,6 +1,6 @@
 # stickerpicker
 
-![Version: 1.0.3](https://img.shields.io/badge/Version-1.0.3-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: c4ac072](https://img.shields.io/badge/AppVersion-c4ac072-informational?style=flat-square)
+![Version: 1.0.4](https://img.shields.io/badge/Version-1.0.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: c4ac072](https://img.shields.io/badge/AppVersion-c4ac072-informational?style=flat-square)
 
 Static Matrix sticker picker widget, loaded by Element as an unauthenticated iframe
 
