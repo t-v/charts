@@ -180,7 +180,37 @@ jobs:
         # against whatever is committed would pin an exact version that
         # goes stale the moment common releases again, or 404s outright if
         # that exact version is ever deleted from the registry.
-        run: helm dependency update "charts/${{ matrix.chart }}"
+        run: |
+          # Vendor the IN-REPO common instead of fetching it from the
+          # registry.
+          #
+          # `helm dependency update` resolves the `>=x.y.z` range against
+          # whatever is published, which is the PREVIOUS common - so a PR
+          # that changes the library is validated against the old one. Every
+          # consumer's schema check then fails, because the committed schema
+          # was correctly generated from the new library and CI regenerated
+          # it from the old. The same ordering trap the release workflow has
+          # for publishing, in the opposite direction: here the fix is not to
+          # reach for the registry at all, since the library lives in this
+          # repo and the working tree is exactly what we mean to test.
+          #
+          # `helm dependency update` is NOT run afterwards when common is the
+          # only dependency: it would re-fetch the published tarball next to
+          # the copied directory, and helm then refuses both with
+          # "ambiguous dependency". Charts with other dependencies still
+          # resolve them normally, and the copied common is left in place
+          # because `update` only fetches what is missing.
+          chart="charts/${{ matrix.chart }}"
+          deps=$(yq '.dependencies // [] | length' "$chart/Chart.yaml")
+          has_common=$(yq '[.dependencies // [] | .[] | select(.name == "common")] | length' "$chart/Chart.yaml")
+          if [ "$has_common" -gt 0 ]; then
+            mkdir -p "$chart/charts"
+            rm -rf "$chart/charts/common" "$chart/charts/common-"*.tgz
+            cp -r charts/common "$chart/charts/common"
+          fi
+          if [ "$deps" -gt "$has_common" ]; then
+            helm dependency update "$chart"
+          fi
 
       - name: helm lint
         run: helm lint "charts/${{ matrix.chart }}"
