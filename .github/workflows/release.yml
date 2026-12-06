@@ -170,9 +170,59 @@ jobs:
           # bump-versions.sh re-bump from a stale base on the next run.
           git push --atomic origin --tags
 
-  publish:
+  # Library charts publish FIRST, alone, before anything that depends on
+  # them.
+  #
+  # Every chart used to publish in one parallel matrix, so a consumer's
+  # `helm dependency update` could run before the new `common` existed in
+  # the registry and silently vendor the PREVIOUS version. The release then
+  # looks green while the published charts lack whatever the library change
+  # added - caught when a new extraImages digest field rendered nothing,
+  # because fetcharr 0.1.5 had vendored common 0.4.0.
+  publish-libraries:
     needs: bump-and-tag
-    if: needs.bump-and-tag.outputs.charts != '[]'
+    if: contains(fromJson(needs.bump-and-tag.outputs.charts), 'common')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main # the bump-and-tag commit just pushed
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - run: helm package charts/common --destination /tmp/pkg
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - run: helm push /tmp/pkg/common-*.tgz "oci://${{ env.REGISTRY }}"
+
+      # Wait for the registry to actually serve it. `helm push` returning
+      # does not guarantee the next `helm dependency update` resolves it.
+      - name: Wait for common to be resolvable
+        run: |
+          version=$(grep '^version:' charts/common/Chart.yaml | awk '{print $2}')
+          for i in $(seq 1 30); do
+            if helm show chart "oci://${{ env.REGISTRY }}/common" --version "$version" >/dev/null 2>&1; then
+              echo "common $version resolvable"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "common $version never became resolvable" >&2
+          exit 1
+
+  publish:
+    needs: [bump-and-tag, publish-libraries]
+    # `always()` so a skipped publish-libraries (no common change) does not
+    # skip every consumer, but a FAILED one still stops the release.
+    if: |
+      always() &&
+      needs.bump-and-tag.result == 'success' &&
+      needs.publish-libraries.result != 'failure' &&
+      needs.bump-and-tag.outputs.charts != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
