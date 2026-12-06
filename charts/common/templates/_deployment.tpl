@@ -219,7 +219,24 @@ spec:
         - name: {{ $v.containerName | default (default $root.Chart.Name $component) }}
           securityContext:
             {{- toYaml $v.securityContext | nindent 12 }}
-          image: "{{ $v.image.repository }}:{{ $v.image.tag | default $root.Chart.AppVersion }}"
+          {{- /* repository:tag@digest when a digest is set, repository:tag when
+                 it is not.
+
+                 WHY ALL THREE PARTS. The digest is what actually pins the
+                 image - a registry resolves it and ignores the tag - but a
+                 bare repository@sha256:... tells a human nothing about WHICH
+                 release is running. Keeping the tag makes the reference
+                 readable and lets anyone confirm at a glance that the digest
+                 belongs to the tag they expect.
+
+                 WHY A SEPARATE image.digest FIELD rather than a tag holding
+                 "latest@sha256:...". Flux's image-automation writes tag and
+                 digest through different setters, and its :tag setter emits a
+                 BARE tag - tested on this cluster, it rewrote
+                 latest@sha256:0000... to latest, silently unpinning the
+                 digest. So the two must be separate values for automation to
+                 maintain them. */}}
+          image: "{{ $v.image.repository }}:{{ $v.image.tag | default $root.Chart.AppVersion }}{{ with $v.image.digest }}@{{ . }}{{ end }}"
           imagePullPolicy: {{ $v.image.pullPolicy | default "IfNotPresent" }}
           {{- with $v.command }}
           command:

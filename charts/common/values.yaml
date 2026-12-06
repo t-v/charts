@@ -11,6 +11,15 @@
 image:
   repository: ""
   tag: ""
+  # Content digest, pinning the image independently of the tag. Rendered as
+  # repository:tag@digest, so the tag stays visible for humans while the
+  # digest is what the registry actually resolves.
+  #
+  # Kept separate from `tag` because Flux's image-automation maintains the
+  # two through different setters, and its tag setter writes a BARE tag - a
+  # tag holding "latest@sha256:..." is rewritten to "latest", silently
+  # unpinning the digest.
+  digest: ""
   pullPolicy: IfNotPresent
   # @schema
   # type: boolean

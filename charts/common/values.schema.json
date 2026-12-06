@@ -121,6 +121,12 @@
       "additionalProperties": true,
       "description": "The app's primary image. Everything else the chart runs - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl - goes\nin `extraImages` below instead.",
       "properties": {
+        "digest": {
+          "default": "",
+          "description": "Content digest, pinning the image independently of the tag. Rendered as\nrepository:tag\ndigest is what the registry actually resolves.\n\nKept separate from `tag` because Flux's image-automation maintains the\ntwo through different setters, and its tag setter writes a BARE tag - a\ntag holding \"latest\nunpinning the digest.",
+          "title": "digest",
+          "type": "string"
+        },
         "pullPolicy": {
           "default": "IfNotPresent",
           "title": "pullPolicy",
@@ -140,6 +146,7 @@
       "required": [
         "repository",
         "tag",
+        "digest",
         "pullPolicy"
       ],
       "title": "image"
