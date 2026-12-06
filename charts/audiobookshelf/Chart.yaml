@@ -6,7 +6,7 @@ type: application
 
 # Owned by the release pipeline (.github/workflows/release.yml) - never bump
 # this by hand. See scripts/bump-versions.sh.
-version: 0.1.9
+version: 0.1.10
 
 # image.tag, set by the consuming GitOps repo and maintained there by Flux
 # image automation, is the version actually running - this is only a fallback for `helm show chart` / Artifact Hub,
