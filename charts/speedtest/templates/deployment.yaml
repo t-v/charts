@@ -1,0 +1,93 @@
+{{- /*
+Builds this app's environment from the typed values in values.yaml, then
+hands off to common.deployment.
+
+WHY A HELPER RATHER THAN A PLAIN `env:` LIST IN VALUES. Helm REPLACES
+arrays rather than merging them, so a consuming GitOps repo that wanted to
+add one notification variable would have to restate every database, auth
+and schedule variable the chart sets. Deriving them from typed values keeps
+the override surface to `extraEnv`, which common.deployment appends after
+this list.
+
+Secrets are never taken as literals - the client secret and the runtime PSK
+are read from existing Secrets by reference, so neither can be written into
+a values file by accident.
+*/ -}}
+{{- define "speedtest.env" -}}
+- name: ACCEPT_EULA
+  value: {{ .Values.acceptEula | quote }}
+{{- with .Values.appUrl }}
+- name: APP_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.appUiUrl }}
+- name: APP_UI_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.logLevel }}
+- name: LOG_LEVEL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.testSchedule }}
+- name: TEST_SCHEDULE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.testServer }}
+- name: TEST_SERVER
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.retentionDays }}
+- name: RETENTION_DAYS
+  value: {{ . | quote }}
+{{- end }}
+{{- /* DB_DRIVER must say `postgres` explicitly. The app defaults to sqlite
+       and would otherwise treat DB_URL as a FILENAME, silently creating a
+       SQLite file named after the connection string - a working pod with
+       an empty database and no error anywhere. */}}
+{{- if (.Values.postgres).enabled }}
+- name: DB_DRIVER
+  value: "postgres"
+{{- end }}
+{{- if .Values.auth.enabled }}
+- name: AUTH_ENABLED
+  value: "true"
+- name: AUTH_ISSUER_URL
+  value: {{ required "auth.issuerUrl is required when auth.enabled is true" .Values.auth.issuerUrl | quote }}
+- name: AUTH_CLIENT_ID
+  value: {{ required "auth.clientId is required when auth.enabled is true" .Values.auth.clientId | quote }}
+- name: AUTH_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "auth.existingSecret is required when auth.enabled is true" .Values.auth.existingSecret }}
+      key: {{ .Values.auth.existingSecretKey }}
+{{- with .Values.auth.scopes }}
+- name: AUTH_SCOPES
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.auth.groupsClaim }}
+- name: AUTH_GROUPS_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.auth.adminGroup }}
+- name: AUTH_ADMIN_GROUP
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- with .Values.runtimePskExistingSecret }}
+- name: RUNTIME_PSK
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $.Values.runtimePskExistingSecretKey }}
+{{- end }}
+{{- end -}}
+
+{{- /* Order matters only for readability - Kubernetes treats env as a set
+       keyed by name. DB_URL comes from common.postgresEnv (CNPG's `uri`
+       key, via postgres.envUrlName) rather than being rebuilt here, so the
+       credential is never templated into a manifest. */ -}}
+{{- $ctx := deepCopy . }}
+{{- $env := include "speedtest.env" . | fromYamlArray }}
+{{- $dbEnv := include "common.postgresEnv" . | fromYamlArray }}
+{{- $_ := set $ctx.Values "env" (concat $env $dbEnv ($ctx.Values.env | default list)) }}
+{{- include "common.deployment" $ctx }}

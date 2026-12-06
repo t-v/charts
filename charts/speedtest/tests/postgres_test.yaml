@@ -1,0 +1,31 @@
+suite: speedtest postgres
+templates:
+  - templates/postgres.yaml
+tests:
+  - it: renders nothing at all when postgres is disabled
+    # The chart defaults to SQLite, so a consumer that never opts in must
+    # not get a stray CNPG Cluster claiming a PVC.
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a CNPG Cluster when enabled
+    set:
+      postgres.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Cluster
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-speedtest-db
+
+  - it: defaults to a single instance
+    # This is a homelab speedtest history, not a quorum-critical store.
+    set:
+      postgres.enabled: true
+    asserts:
+      - equal:
+          path: spec.instances
+          value: 1

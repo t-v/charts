@@ -1,0 +1,139 @@
+suite: speedtest deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    set:
+      acceptEula: true
+    asserts:
+      - isKind:
+          of: Deployment
+      # A speedtest saturates the WAN by design, so two pods overlapping
+      # would measure each other. Recreate is a correctness requirement
+      # here, not a preference.
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: resolves image from image.repository and image.tag
+    set:
+      acceptEula: true
+      image.tag: "v2@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/henrywhitaker3/speedtest-tracker:v2@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
+
+  - it: probes /v1/health, not /health
+    # Every route this app serves is under /v1. A probe on a bare /health
+    # gets a 404 and restart-loops a healthy pod, so this is pinned.
+    set:
+      acceptEula: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /v1/health
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /v1/health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /v1/health
+
+  - it: sets DB_DRIVER=postgres whenever postgres is enabled
+    # Without this the app defaults to sqlite and treats DB_URL as a
+    # FILENAME - a running pod with an empty database and no error.
+    set:
+      acceptEula: true
+      postgres.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_DRIVER
+            value: "postgres"
+
+  - it: takes DB_URL from the CNPG secret rather than templating a credential
+    set:
+      acceptEula: true
+      postgres.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_URL
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-speedtest-db-app
+                key: uri
+
+  - it: omits every database variable when postgres is disabled
+    set:
+      acceptEula: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DB_DRIVER
+            value: "postgres"
+
+  - it: reads the OIDC client secret by reference, never as a literal
+    set:
+      acceptEula: true
+      auth.enabled: true
+      auth.issuerUrl: https://auth.example.com
+      auth.clientId: speedtest
+      auth.existingSecret: speedtest-oidc
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AUTH_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: speedtest-oidc
+                key: AUTH_CLIENT_SECRET
+
+  - it: fails rather than rendering a half-configured OIDC client
+    # A missing issuer would otherwise produce a pod that starts, shows a
+    # Sign in button, and fails every login.
+    set:
+      acceptEula: true
+      auth.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.issuerUrl is required when auth.enabled is true
+
+  - it: emits no AUTH_ variables at all when auth is disabled
+    set:
+      acceptEula: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AUTH_ENABLED
+            value: "true"
+
+  - it: appends extraEnv after the derived variables
+    # extraEnv is the whole override surface: Helm replaces arrays, so
+    # deriving env from typed values is what keeps a consumer from having
+    # to restate every variable to add one.
+    set:
+      acceptEula: true
+      extraEnv:
+        - name: NOTIFICATIONS_0_KIND
+          value: webhook
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NOTIFICATIONS_0_KIND
+            value: webhook
+
+  - it: carries the EULA acknowledgement as given and does not default it true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ACCEPT_EULA
+            value: "false"

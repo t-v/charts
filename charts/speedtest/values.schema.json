@@ -1,0 +1,725 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "acceptEula": {
+      "default": false,
+      "description": "Ookla's EULA acknowledgement. The app refuses to start without it, and\nit is deliberately NOT defaulted to `true` here: accepting a third party's\nlicence terms is the operator's decision to make, not a chart default that\ngets accepted by not reading it.",
+      "title": "acceptEula",
+      "type": "boolean"
+    },
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "appUiUrl": {
+      "default": "",
+      "description": "Browser URL for the UI, when it is served from a different origin than\nthe API. Empty means it matches `appUrl`, which is the normal single-pod\ndeployment.",
+      "title": "appUiUrl",
+      "type": "string"
+    },
+    "appUrl": {
+      "default": "",
+      "description": "Public URL of this instance, scheme included. Used to build the OIDC\ncallback and the OpenAPI docs, so it must be the externally reachable\naddress rather than a Service DNS name.",
+      "title": "appUrl",
+      "type": "string"
+    },
+    "auth": {
+      "description": "Native OpenID Connect sign-in.\n\nWhen enabled the UI shows a Sign in button and `POST /v1/speedtest/run`\nrequires an authenticated user or an API token. Scheduled tests and the\nread-only result endpoints stay public - this gates WRITES, not the\ncharts.\n\n⚠️ `issuerUrl` is the BARE issuer, with no `/.well-known/...` suffix. The\napp uses openid-client v6, whose `discovery()` appends the discovery path\nitself; passing a full discovery URL makes it request\n`.../.well-known/openid-configuration/.well-known/openid-configuration`\nand fail at startup.\n\nThe callback the provider must have registered is\n`{{ .Values.appUrl }}/v1/auth/callback`.",
+      "properties": {
+        "adminGroup": {
+          "default": "admin",
+          "description": "Members of this group get administrator actions. Everyone else who\nsigns in gets an ordinary session.",
+          "title": "adminGroup",
+          "type": "string"
+        },
+        "clientId": {
+          "default": "",
+          "description": "OIDC client ID.",
+          "title": "clientId",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Turn OIDC on. Every other value in this block is required when true.",
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "default": "",
+          "description": "Name of an existing Secret holding the client secret. The chart never\ntakes the secret as a literal value - see `existingSecretKey`.",
+          "title": "existingSecret",
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "default": "AUTH_CLIENT_SECRET",
+          "description": "Key within `existingSecret` holding the client secret.",
+          "title": "existingSecretKey",
+          "type": "string"
+        },
+        "groupsClaim": {
+          "default": "groups",
+          "description": "ID-token claim carrying the user's groups.",
+          "title": "groupsClaim",
+          "type": "string"
+        },
+        "issuerUrl": {
+          "default": "",
+          "description": "Bare issuer URL, no discovery suffix.",
+          "title": "issuerUrl",
+          "type": "string"
+        },
+        "scopes": {
+          "default": "openid profile email groups offline_access",
+          "description": "Requested scopes. `offline_access` is what permits silent session\nrefresh, and a provider that does not issue refresh tokens simply ends\nthe session after seven days instead.",
+          "title": "scopes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "issuerUrl",
+        "clientId",
+        "scopes",
+        "groupsClaim",
+        "adminGroup",
+        "existingSecret",
+        "existingSecretKey"
+      ],
+      "title": "auth",
+      "type": "object"
+    },
+    "autoscaling": {
+      "description": "Deliberately NO cpu limit. CFS throttling during a speedtest would slow\nthe measuring process itself and understate the result - the one workload\nhere where a throttle corrupts the data rather than just the latency.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "maxReplicas": {
+          "default": 1,
+          "title": "maxReplicas",
+          "type": "integer"
+        },
+        "minReplicas": {
+          "default": 1,
+          "title": "minReplicas",
+          "type": "integer"
+        },
+        "targetCPUUtilizationPercentage": {
+          "default": 80,
+          "title": "targetCPUUtilizationPercentage",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "minReplicas",
+        "maxReplicas",
+        "targetCPUUtilizationPercentage"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "env": {
+      "description": "Environment variables for the primary container, in the usual\n`{name, value}` / `{name, valueFrom}` Kubernetes shape.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Extra environment variables, appended to the ones this chart derives\nfrom the values above. Use this for the notification settings\n(`NOTIFICATIONS_\u003cn\u003e_KIND` and friends) and the weather providers, which\nare index-based and too open-ended to model as values.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "description": "Every other image this chart runs. Tracked by Flux image automation exactly\nlike `image` above - see the `common` library chart's values.",
+      "properties": {
+        "dependencyWait": {
+          "description": "busybox for the wait-for-postgres initContainer common.deployment\ninjects when `postgres.enabled` is true.",
+          "properties": {
+            "repository": {
+              "default": "mirror.gcr.io/library/busybox",
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.37",
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "tag"
+          ],
+          "title": "dependencyWait",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dependencyWait"
+      ],
+      "title": "extraImages",
+      "type": "object"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The Speedtest Tracker image. See\nhttps://github.com/henrywhitaker3/Speedtest-Tracker/pkgs/container/speedtest-tracker.\n\n⚠️ There is NO `latest` tag on this package - only `v2` and digests.\nPulling `latest` fails with `not found`, which reads like a registry\noutage and is not one.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/henrywhitaker3/speedtest-tracker",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "jobs": {
+      "required": [],
+      "title": "jobs",
+      "type": "object"
+    },
+    "livenessProbe": {
+      "description": "Probes.\n\n⚠️ `/v1/health`, NOT `/health`. Every route this app serves is under\n`/v1`, verified against the strings in the shipped binary rather than\nassumed from the bare `/health` that also appears in it (that one belongs\nto a vendored gRPC/Dapr dependency, not to this app's router). A probe on\n`/health` gets a 404, which the kubelet counts as a failure, and the pod\nrestart-loops while the app itself is perfectly healthy.\n\nIt answers before any user exists and without authentication, so it stays\nusable as a readiness gate with OIDC on.",
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/v1/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 15,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "logLevel": {
+      "default": "",
+      "description": "Logging verbosity.",
+      "title": "logLevel",
+      "type": "string"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence. Only needed when running on SQLite (`postgres.enabled:\nfalse`), where the database is a file. A Postgres deployment needs no\nvolume at all - this app stores nothing else on disk.",
+      "required": [],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "required": [],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podLabels": {
+      "required": [],
+      "title": "podLabels",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "required": [],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "postgres": {
+      "description": "PostgreSQL. CloudNativePG generates the credentials and publishes them\nas `\u003cfullname\u003e-db-app`; they are never written down here or in a\nSealedSecret.\n\n`envUrlName: DB_URL` maps CNPG's ready-made `uri` key straight onto the\nvariable this app reads, so no per-key mapping is needed. CNPG emits a\n`postgresql://` URI and the app's pgx driver accepts that scheme as-is.\n\n⚠️ `DB_DRIVER` must be set to `postgres` alongside this. The app defaults\nto `sqlite` and will quietly ignore `DB_URL`'s scheme, creating a SQLite\nfile literally named after the connection string.\n\nDisabled by default - a consuming GitOps repo should enable this (and\npoint storageClass/backup at real infrastructure) through its own values\noverride. See `postgres` in the `common` library chart's values for the\nfull shape.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "envUrlName": {
+          "default": "DB_URL",
+          "title": "envUrlName",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "envUrlName"
+      ],
+      "title": "postgres",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/v1/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "initialDelaySeconds": {
+          "default": 5,
+          "title": "initialDelaySeconds",
+          "type": "integer"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 10,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "initialDelaySeconds",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "resources": {
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "256Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "10m",
+              "description": "The Ookla CLI is bursty: near-idle between runs, then one core for the\nduration of a test. Requests are the scheduling floor, not the peak.",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "64Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "retentionDays": {
+      "default": "0",
+      "description": "How long results are kept, as a Go duration (`90d`). `0` disables\ncleanup entirely and keeps everything forever.",
+      "title": "retentionDays",
+      "type": "string"
+    },
+    "runtimePskExistingSecret": {
+      "default": "",
+      "description": "Private key for the local runtime. Set a strong, STABLE value: changing\nit invalidates runtime state. Supplied from a Secret rather than inline -\nsee `runtimePskExistingSecret`.",
+      "title": "runtimePskExistingSecret",
+      "type": "string"
+    },
+    "runtimePskExistingSecretKey": {
+      "default": "RUNTIME_PSK",
+      "description": "Key within `runtimePskExistingSecret` holding the PSK.",
+      "title": "runtimePskExistingSecretKey",
+      "type": "string"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "required": [],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "securityPolicies": {
+      "properties": {
+        "main": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "description": "Gateway ExtAuthz. Left OFF deliberately: this app has its own OIDC\n(`auth.enabled`), and stacking a proxy challenge in front of an app\nthat already authenticates means signing in twice. That double prompt\nis the entire reason this chart exists - see the header.",
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "securityPolicies",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Prometheus Operator ServiceMonitor configuration, keyed by SERVICE NAME to\nmatch `services` above: `serviceMonitors.main` scrapes `services.main`.\n\nThe helper fails the render if the service or the port name does not exist,\nbecause both of those otherwise produce a ServiceMonitor that is created\nsuccessfully and silently never scraped.\n\n```yaml\nserviceMonitors:\n  main:\n    enabled: true\n    port: http          # optional, defaults to the service's first port\n    path: /metrics\n    interval: 60s\n    scrapeTimeout: 10s\n    # selectorLabels: {}   # only needed when a chart has several services\n    #                      # sharing a port name - see _servicemonitor.tpl\n```",
+      "required": [],
+      "title": "serviceMonitors"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Room for the first start to run its schema migrations before liveness\nstarts counting failures against it.",
+      "properties": {
+        "failureThreshold": {
+          "default": 30,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/v1/health",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "http",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "failureThreshold",
+        "periodSeconds"
+      ],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "Recreate",
+      "description": "Recreate, not RollingUpdate. A speedtest saturates the WAN link by design,\nso two replicas overlapping would measure each other's traffic and report\nnonsense. This app is a singleton for a physical reason, not a technical\none.",
+      "title": "strategyType",
+      "type": "string"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "testSchedule": {
+      "default": "5 */2 * * *",
+      "description": "Scheduled test cadence, a standard five-field cron expression.\n\n⚠️ IF ANOTHER SPEEDTEST APP RUNS ON THE SAME LINK, OFFSET THIS. Two\ntrackers testing at once each measure the other's saturation and both\nrecord a depressed result - the data is not merely duplicated, it is\nwrong. Upstream's default is `5 */2 * * *`; a second instance should pick\na different hour offset AND a different minute.",
+      "title": "testSchedule",
+      "type": "string"
+    },
+    "testServer": {
+      "default": "",
+      "description": "Comma-separated Ookla server IDs. One is chosen at random per run. Left\nempty, a nearby server is picked at random from Ookla's list, which makes\nresults noisier - pinning one server is what makes a time series\ncomparable with itself.",
+      "title": "testServer",
+      "type": "string"
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "volumeMounts": {
+      "description": "Volume mounts for the primary container.\n\n```yaml\nvolumeMounts:\n  - name: config\n    mountPath: /config\n  - name: data\n    mountPath: /data\n```",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: nas.example.lan\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
+      "required": [],
+      "title": "volumes"
+    }
+  },
+  "required": [
+    "image",
+    "extraImages",
+    "strategyType",
+    "services",
+    "ingress",
+    "acceptEula",
+    "testSchedule",
+    "testServer",
+    "retentionDays",
+    "auth",
+    "appUrl",
+    "appUiUrl",
+    "runtimePskExistingSecret",
+    "runtimePskExistingSecretKey",
+    "logLevel",
+    "livenessProbe",
+    "readinessProbe",
+    "startupProbe",
+    "postgres",
+    "persistence",
+    "serviceAccount",
+    "resources",
+    "autoscaling",
+    "securityPolicies",
+    "nodeSelector",
+    "tolerations",
+    "affinity",
+    "podAnnotations",
+    "podLabels",
+    "podSecurityContext",
+    "securityContext"
+  ],
+  "type": "object"
+}

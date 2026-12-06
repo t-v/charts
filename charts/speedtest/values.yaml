@@ -1,0 +1,260 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for speedtest.
+# This is a YAML-formatted file.
+#
+# Scheduled Ookla speedtests, stored and charted. This is
+# henrywhitaker3/Speedtest-Tracker v2 - a Go rewrite, and a DIFFERENT
+# application from alexjustesen/speedtest-tracker (the PHP/Laravel one the
+# `speedtest-tracker` chart in this repo deploys). They share a name and a
+# purpose and nothing else: different schema, different API, different
+# config. Neither can read the other's database.
+#
+# ⚠️ WHY THIS CHART EXISTS SEPARATELY rather than as values on the other
+# one: the two images have nothing in common to parameterise. This one is a
+# distroless scratch image holding a single static Go binary with no shell,
+# entrypoint `/speedtest-tracker`, serving on 8080; the other is a
+# LinuxServer PHP-FPM + nginx stack on 80 with an s6 init, a PostSync
+# bootstrap hook seeding its admin password, and an `ACCEPT_EULA` handled in
+# its own layer. A chart covering both would be two charts in a trenchcoat.
+#
+# THE REASON TO PREFER THIS ONE: it speaks OIDC natively
+# (`auth.*` below), so it can sit behind Authelia with a SINGLE sign-in. The
+# PHP app has no SSO of any kind - no Socialite provider, no OIDC config key
+# - so it can only be gated with a gateway ExtAuthz policy in front of its
+# own login form, which means signing in twice.
+
+# -- The Speedtest Tracker image. See
+# https://github.com/henrywhitaker3/Speedtest-Tracker/pkgs/container/speedtest-tracker.
+#
+# ⚠️ There is NO `latest` tag on this package - only `v2` and digests.
+# Pulling `latest` fails with `not found`, which reads like a registry
+# outage and is not one.
+image:
+  repository: ghcr.io/henrywhitaker3/speedtest-tracker
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# Every other image this chart runs. Tracked by Flux image automation exactly
+# like `image` above - see the `common` library chart's values.
+extraImages:
+  # busybox for the wait-for-postgres initContainer common.deployment
+  # injects when `postgres.enabled` is true.
+  dependencyWait:
+    repository: mirror.gcr.io/library/busybox
+    tag: "1.37"
+
+# Recreate, not RollingUpdate. A speedtest saturates the WAN link by design,
+# so two replicas overlapping would measure each other's traffic and report
+# nonsense. This app is a singleton for a physical reason, not a technical
+# one.
+strategyType: Recreate
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        # The Go binary's own listener. Not 80 - that is the other
+        # (LinuxServer/PHP) image's nginx port.
+        port: 8080
+        protocol: TCP
+
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Ookla's EULA acknowledgement. The app refuses to start without it, and
+# it is deliberately NOT defaulted to `true` here: accepting a third party's
+# licence terms is the operator's decision to make, not a chart default that
+# gets accepted by not reading it.
+acceptEula: false
+
+# -- Scheduled test cadence, a standard five-field cron expression.
+#
+# ⚠️ IF ANOTHER SPEEDTEST APP RUNS ON THE SAME LINK, OFFSET THIS. Two
+# trackers testing at once each measure the other's saturation and both
+# record a depressed result - the data is not merely duplicated, it is
+# wrong. Upstream's default is `5 */2 * * *`; a second instance should pick
+# a different hour offset AND a different minute.
+testSchedule: "5 */2 * * *"
+
+# -- Comma-separated Ookla server IDs. One is chosen at random per run. Left
+# empty, a nearby server is picked at random from Ookla's list, which makes
+# results noisier - pinning one server is what makes a time series
+# comparable with itself.
+testServer: ""
+
+# -- How long results are kept, as a Go duration (`90d`). `0` disables
+# cleanup entirely and keeps everything forever.
+retentionDays: "0"
+
+# -- Native OpenID Connect sign-in.
+#
+# When enabled the UI shows a Sign in button and `POST /v1/speedtest/run`
+# requires an authenticated user or an API token. Scheduled tests and the
+# read-only result endpoints stay public - this gates WRITES, not the
+# charts.
+#
+# ⚠️ `issuerUrl` is the BARE issuer, with no `/.well-known/...` suffix. The
+# app uses openid-client v6, whose `discovery()` appends the discovery path
+# itself; passing a full discovery URL makes it request
+# `.../.well-known/openid-configuration/.well-known/openid-configuration`
+# and fail at startup.
+#
+# The callback the provider must have registered is
+# `{{ .Values.appUrl }}/v1/auth/callback`.
+auth:
+  # -- Turn OIDC on. Every other value in this block is required when true.
+  enabled: false
+  # -- Bare issuer URL, no discovery suffix.
+  issuerUrl: ""
+  # -- OIDC client ID.
+  clientId: ""
+  # -- Requested scopes. `offline_access` is what permits silent session
+  # refresh, and a provider that does not issue refresh tokens simply ends
+  # the session after seven days instead.
+  scopes: "openid profile email groups offline_access"
+  # -- ID-token claim carrying the user's groups.
+  groupsClaim: "groups"
+  # -- Members of this group get administrator actions. Everyone else who
+  # signs in gets an ordinary session.
+  adminGroup: "admin"
+  # -- Name of an existing Secret holding the client secret. The chart never
+  # takes the secret as a literal value - see `existingSecretKey`.
+  existingSecret: ""
+  # -- Key within `existingSecret` holding the client secret.
+  existingSecretKey: "AUTH_CLIENT_SECRET"
+
+# -- Public URL of this instance, scheme included. Used to build the OIDC
+# callback and the OpenAPI docs, so it must be the externally reachable
+# address rather than a Service DNS name.
+appUrl: ""
+
+# -- Browser URL for the UI, when it is served from a different origin than
+# the API. Empty means it matches `appUrl`, which is the normal single-pod
+# deployment.
+appUiUrl: ""
+
+# -- Private key for the local runtime. Set a strong, STABLE value: changing
+# it invalidates runtime state. Supplied from a Secret rather than inline -
+# see `runtimePskExistingSecret`.
+runtimePskExistingSecret: ""
+# -- Key within `runtimePskExistingSecret` holding the PSK.
+runtimePskExistingSecretKey: "RUNTIME_PSK"
+
+# -- Logging verbosity.
+logLevel: ""
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+# -- Extra environment variables, appended to the ones this chart derives
+# from the values above. Use this for the notification settings
+# (`NOTIFICATIONS_<n>_KIND` and friends) and the weather providers, which
+# are index-based and too open-ended to model as values.
+extraEnv: []
+
+# Probes.
+#
+# ⚠️ `/v1/health`, NOT `/health`. Every route this app serves is under
+# `/v1`, verified against the strings in the shipped binary rather than
+# assumed from the bare `/health` that also appears in it (that one belongs
+# to a vendored gRPC/Dapr dependency, not to this app's router). A probe on
+# `/health` gets a 404, which the kubelet counts as a failure, and the pod
+# restart-loops while the app itself is perfectly healthy.
+#
+# It answers before any user exists and without authentication, so it stays
+# usable as a readiness gate with OIDC on.
+livenessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 30
+  timeoutSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 10
+# Room for the first start to run its schema migrations before liveness
+# starts counting failures against it.
+startupProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  failureThreshold: 30
+  periodSeconds: 10
+
+# -- PostgreSQL. CloudNativePG generates the credentials and publishes them
+# as `<fullname>-db-app`; they are never written down here or in a
+# SealedSecret.
+#
+# `envUrlName: DB_URL` maps CNPG's ready-made `uri` key straight onto the
+# variable this app reads, so no per-key mapping is needed. CNPG emits a
+# `postgresql://` URI and the app's pgx driver accepts that scheme as-is.
+#
+# ⚠️ `DB_DRIVER` must be set to `postgres` alongside this. The app defaults
+# to `sqlite` and will quietly ignore `DB_URL`'s scheme, creating a SQLite
+# file literally named after the connection string.
+#
+# Disabled by default - a consuming GitOps repo should enable this (and
+# point storageClass/backup at real infrastructure) through its own values
+# override. See `postgres` in the `common` library chart's values for the
+# full shape.
+postgres:
+  enabled: false
+  envUrlName: DB_URL
+
+# -- Persistence. Only needed when running on SQLite (`postgres.enabled:
+# false`), where the database is a file. A Postgres deployment needs no
+# volume at all - this app stores nothing else on disk.
+persistence: {}
+
+serviceAccount:
+  create: true
+  automount: false
+
+resources:
+  requests:
+    # The Ookla CLI is bursty: near-idle between runs, then one core for the
+    # duration of a test. Requests are the scheduling floor, not the peak.
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Deliberately NO cpu limit. CFS throttling during a speedtest would slow
+# the measuring process itself and understate the result - the one workload
+# here where a throttle corrupts the data rather than just the latency.
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 1
+  targetCPUUtilizationPercentage: 80
+
+securityPolicies:
+  main:
+    # -- Gateway ExtAuthz. Left OFF deliberately: this app has its own OIDC
+    # (`auth.enabled`), and stacking a proxy challenge in front of an app
+    # that already authenticates means signing in twice. That double prompt
+    # is the entire reason this chart exists - see the header.
+    enabled: false
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podLabels: {}
+podSecurityContext: {}
+securityContext: {}
