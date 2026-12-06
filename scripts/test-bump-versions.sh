@@ -171,6 +171,62 @@ assert_tagged_case "feat!: commit bumps major (1.0.0 -> 2.0.0)" \
 assert_tagged_case "unconventional commit still bumps patch (1.0.0 -> 1.0.1)" \
     "touched some stuff" "1.0.1"
 
+# A chart whose own directory is untouched must still republish when a LOCAL
+# dependency moved. Consumers vendor their dependency at release time, so a
+# chart that never republishes keeps shipping a stale copy of it - the drift
+# is silent, and charts were found still shipping common 0.3.2 long after
+# common had moved on.
+assert_dependency_case() {
+    local name="dependency-only change republishes the dependent"
+    local tmp
+    tmp="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" RETURN
+
+    mkdir -p "$tmp/charts/testlib" "$tmp/charts/testapp" "$tmp/scripts"
+    cp "$SCRIPT" "$(dirname "$SCRIPT")/lib.sh" "$tmp/scripts/"
+    chmod +x "$tmp/scripts/bump-versions.sh"
+    cat > "$tmp/charts/testlib/Chart.yaml" <<'EOF'
+apiVersion: v2
+name: testlib
+version: 1.0.0
+EOF
+    cat > "$tmp/charts/testapp/Chart.yaml" <<'EOF'
+apiVersion: v2
+name: testapp
+version: 2.0.0
+dependencies:
+  - name: testlib
+    version: ">=0.1.0"
+    repository: "oci://example.invalid/charts"
+EOF
+    (
+        cd "$tmp"
+        git init -q && git config user.email a@b.c && git config user.name test \
+            && git config commit.gpgsign false && git config tag.gpgsign false
+        git add -A && git commit -q -m "feat: initial"
+        git tag -m testlib-v1.0.0 testlib-v1.0.0
+        git tag -m testapp-v2.0.0 testapp-v2.0.0
+        # Only the LIBRARY changes. testapp's own directory is untouched.
+        echo "# touched" >> charts/testlib/Chart.yaml
+        git add -A && git commit -q -m "fix: library fix"
+    )
+
+    (cd "$tmp" && ./scripts/bump-versions.sh) >/tmp/bump-dep-stdout 2>&1 \
+        || { log_warn "$name: bump-versions.sh exited nonzero"; cat /tmp/bump-dep-stdout >&2; failures=$((failures + 1)); return; }
+
+    local got
+    got="$(sed -n 's/^version:[[:space:]]*//p' "$tmp/charts/testapp/Chart.yaml" | head -1)"
+    if [[ "$got" != "2.0.1" ]]; then
+        log_warn "$name: expected testapp 2.0.1, got $got"
+        failures=$((failures + 1))
+        return
+    fi
+    log_ok "$name"
+}
+
+assert_dependency_case
+
 echo
 if ((failures > 0)); then
     die "$failures bump-versions.sh self-test(s) failed"

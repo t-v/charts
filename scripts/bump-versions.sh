@@ -86,6 +86,40 @@ bump_semver() {
     esac
 }
 
+# local_deps_of <chart> - names of sibling charts under charts/ that this
+# chart depends on, one per line. Only LOCAL siblings: a dependency pulled
+# from a remote repository is versioned independently and is not our problem.
+local_deps_of() {
+    local chart="$1" f="charts/$1/Chart.yaml"
+    [[ -f "$f" ]] || return 0
+    sed -n '/^dependencies:/,$p' "$f" \
+        | sed -n 's/^[[:space:]]*-\{0,1\}[[:space:]]*name:[[:space:]]*//p' \
+        | while read -r dep; do
+            [[ -n "$dep" && -d "charts/$dep" ]] && printf '%s\n' "$dep"
+        done
+}
+
+# chart_touched_since <chart> <range> - true if commits in <range> touched
+# this chart's own directory, OR the directory of any local chart it
+# depends on.
+#
+# WHY DEPENDENTS MUST BE INCLUDED. Consumers declare `common` as a version
+# RANGE and vendor it at release time via `helm dependency update`. A chart
+# that is not republished keeps shipping whatever common/*.tgz it vendored
+# when it last released, so a fix in common reaches consumers only by
+# accident - whenever each happens to be republished for its own reasons.
+# That drift is silent and unbounded: charts were found still shipping
+# common 0.3.2 after common had moved on.
+chart_touched_since() {
+    local chart="$1" range="$2" dir
+    for dir in "charts/$chart" $(local_deps_of "$chart" | sed 's|^|charts/|'); do
+        if [[ -n "$(git log --format='%H' "$range" -- "$dir" 2>/dev/null | head -1)" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 any_changed=false
 released_charts=()
 
@@ -144,8 +178,16 @@ while IFS= read -r chart; do
     )
 
     if [[ ${#subjects[@]} -eq 0 ]]; then
-        log_skip "$chart: no commits since $last_tag, skipping"
-        continue
+        # Nothing in this chart's own directory - but a local dependency may
+        # have moved, and consumers vendor it at release time. Republish so
+        # the new dependency actually reaches the registry.
+        if chart_touched_since "$chart" "$range"; then
+            log "$chart: unchanged, but a local dependency moved - republishing"
+            subjects=("fix: refresh vendored dependency")
+        else
+            log_skip "$chart: no commits since $last_tag, skipping"
+            continue
+        fi
     fi
 
     kind=""
