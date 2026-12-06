@@ -270,11 +270,30 @@ spec:
 {{- end -}}
 
 {{/*
-Argo CD hook annotations.
+Argo CD hook annotations, plus the Helm equivalents.
 
 `hook` is optional. With it set, the workload and its RBAC both become hooks and
 need a wave. Without it, this emits nothing at all unless the chart explicitly
 set a syncWave - a plain Job or CronJob must not carry hook annotations.
+
+BOTH DIALECTS ARE EMITTED, deliberately. Argo CD reads the argocd.argoproj.io/*
+keys and ignores helm.sh/hook; Helm reads helm.sh/hook and ignores the Argo
+ones. A chart carrying both works under either controller, which is what lets a
+consumer migrate from Argo CD to Flux without a chart fork.
+
+WHY THIS MATTERS, found the hard way on 2026-12-06. Under Argo a hook Job is
+deleted and recreated every sync, so its immutable spec.selector never has to
+change in place. helm-controller has no such concept: without helm.sh/hook it
+treats the Job as an ordinary resource and server-side-applies the new manifest
+over the completed one, which fails with
+
+    Job.batch "<name>" is invalid: spec.template: ... field is immutable
+
+and - because the generated controller-uid label is baked into the stored
+manifest - every subsequent retry replays the SAME dead UID, so the release
+stays failed even after the Job is deleted by hand. helm.sh/hook makes Helm
+manage the lifecycle itself; hook-delete-policy before-hook-creation reproduces
+Argo's BeforeHookCreation exactly.
 */}}
 {{- define "common.jobs.argoAnnotations" -}}
 {{- $cfg := .cfg -}}
@@ -282,6 +301,20 @@ set a syncWave - a plain Job or CronJob must not carry hook annotations.
 argocd.argoproj.io/hook: {{ .hook }}
 argocd.argoproj.io/hook-delete-policy: {{ $cfg.hookDeletePolicy | default "BeforeHookCreation" }}
 argocd.argoproj.io/sync-wave: {{ .wave | quote }}
+{{- /* Helm equivalents. PostSync maps to post-install,post-upgrade;
+       PreSync maps to pre-install,pre-upgrade. Anything else is passed
+       through lowercased so an unusual Argo hook still produces something
+       Helm understands rather than silently nothing. */}}
+{{- $helmHook := "" }}
+{{- if eq .hook "PostSync" }}{{ $helmHook = "post-install,post-upgrade" }}
+{{- else if eq .hook "PreSync" }}{{ $helmHook = "pre-install,pre-upgrade" }}
+{{- else if eq .hook "Sync" }}{{ $helmHook = "post-install,post-upgrade" }}
+{{- end }}
+{{- if $helmHook }}
+helm.sh/hook: {{ $helmHook }}
+helm.sh/hook-delete-policy: {{ ternary "before-hook-creation" "before-hook-creation,hook-succeeded" (ne ($cfg.hookDeletePolicy | default "BeforeHookCreation") "HookSucceeded") }}
+helm.sh/hook-weight: {{ .wave | quote }}
+{{- end }}
 {{- else if .explicitWave }}
 argocd.argoproj.io/sync-wave: {{ .wave | quote }}
 {{- end }}
