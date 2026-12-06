@@ -148,11 +148,19 @@ branding:
 # `cat logo.png | base64 -w0`. Empty by default.
 webAssets:
   data: {}
+  # Directory within the web-assets-src volume to mount. Empty mounts the
+  # volume root, which is what a ConfigMap source wants. Set this when the
+  # source is an image or a volume shared with other apps, so only this
+  # app's branding is exposed.
+  subPath: ""
 
 # Icons for the Moonfin web app, written onto the PVC by seed-branding -
 # see templates/moonfin-icons-configmap.yaml. Empty by default.
 moonfinIcons:
   data: {}
+  # Directory within the moonfin-icons volume to mount, same reasoning as
+  # webAssets.subPath above.
+  subPath: ""
 
 # Additional volumes to mount in the Jellyfin pod.
 #
@@ -710,13 +718,20 @@ initContainers:
       - name: branding
         mountPath: /branding-src
         readOnly: true
+      # subPath is templated from values so the source volume can be a
+      # shared image carrying several apps' branding rather than only this
+      # one's. Defaults to "" which mounts the volume root, preserving the
+      # ConfigMap behaviour. Quoted because values.yaml must parse as plain
+      # YAML; common tpl's initContainers, so this is evaluated at render.
       - name: web-assets-src
         mountPath: /web-assets-src
+        subPath: '{{ .Values.webAssets.subPath }}'
         readOnly: true
       - name: web-assets
         mountPath: /web-assets
       - name: moonfin-icons
         mountPath: /moonfin-icons
+        subPath: '{{ .Values.moonfinIcons.subPath }}'
         readOnly: true
   # Repoint the browser-tab icon and the iOS home-screen icon at custom
   # artwork, by patching the image's own index.html.

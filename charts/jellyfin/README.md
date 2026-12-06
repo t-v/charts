@@ -70,6 +70,7 @@ Kubernetes: `>=1.23.0-0`
 | livenessProbe.successThreshold | int | `1` |  |
 | livenessProbe.timeoutSeconds | int | `10` |  |
 | moonfinIcons.data | object | `{}` |  |
+| moonfinIcons.subPath | string | `""` |  |
 | nodeSelector | object | `{}` |  |
 | pluginConfigs.managed | list | `[]` |  |
 | podAnnotations | object | see values.yaml | Rolls the pod when the branding or web assets change. Not optional, and the failure without it is quiet: branding.xml is written onto the PVC by the seed-branding initContainer, which only runs at pod start, and the web assets are materialised into an emptyDir by the same container. Editing either without this would leave a GitOps controller reporting Synced while the running pod still serves the previous logo and CSS. |
@@ -129,3 +130,4 @@ Kubernetes: `>=1.23.0-0`
 | volumes[9].name | string | `"plugin-seed-secrets"` |  |
 | volumes[9].secret.secretName | string | `"jellyfin-plugin-secrets"` |  |
 | webAssets.data | object | `{}` |  |
+| webAssets.subPath | string | `""` |  |

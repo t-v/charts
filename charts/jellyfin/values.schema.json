@@ -870,10 +870,17 @@
           "required": [],
           "title": "data",
           "type": "object"
+        },
+        "subPath": {
+          "default": "",
+          "description": "Directory within the moonfin-icons volume to mount, same reasoning as\nwebAssets.subPath above.",
+          "title": "subPath",
+          "type": "string"
         }
       },
       "required": [
-        "data"
+        "data",
+        "subPath"
       ],
       "title": "moonfinIcons",
       "type": "object"
@@ -1248,10 +1255,17 @@
           "required": [],
           "title": "data",
           "type": "object"
+        },
+        "subPath": {
+          "default": "",
+          "description": "Directory within the web-assets-src volume to mount. Empty mounts the\nvolume root, which is what a ConfigMap source wants. Set this when the\nsource is an image or a volume shared with other apps, so only this\napp's branding is exposed.",
+          "title": "subPath",
+          "type": "string"
         }
       },
       "required": [
-        "data"
+        "data",
+        "subPath"
       ],
       "title": "webAssets",
       "type": "object"
