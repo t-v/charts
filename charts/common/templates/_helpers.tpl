@@ -124,6 +124,20 @@ reverting a commit.
 The DIGEST IS KEPT here, unlike common.cleanTag above: this is what actually
 runs, and running the exact bytes git records is the entire point.
 
+A digest may be written either way round:
+
+  extraImages:
+    redis:
+      repository: quay.io/opstree/redis
+      tag: v7.0.5
+      digest: sha256:...        # preferred - Flux maintains this field
+
+or inline in `tag` as `v7.0.5@sha256:...`, which is what Argo CD Image
+Updater wrote. Both render identically. The separate field is preferred
+because Flux image-automation writes tag and digest through different
+setters, and its tag setter emits a BARE tag - an inline digest would be
+dropped on the first automated update.
+
 `defaultRepository` / `defaultTag` are a fallback for library templates that
 must keep rendering for a chart which has not declared the entry yet:
 
@@ -146,7 +160,12 @@ ImagePullBackOff.
 {{- fail (printf "common.imageRef: no repository for image %q - set extraImages.%s.repository in the chart's values.yaml, or pass defaultRepository" $key $key) -}}
 {{- end -}}
 {{- $tag := $entry.tag | default .defaultTag | default "latest" -}}
+{{- $digest := $entry.digest | default "" -}}
+{{- if $digest -}}
+{{- printf "%s:%s@%s" $repository ($tag | toString) ($digest | toString) -}}
+{{- else -}}
 {{- printf "%s:%s" $repository ($tag | toString) -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
