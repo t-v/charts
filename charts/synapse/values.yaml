@@ -678,7 +678,14 @@ initContainers:
     # guarantees PyYAML is present and matches. Values are run through tpl
     # by common.deployment, so this resolves to whatever digest the image
     # updater last wrote.
-    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    #
+    # The digest is appended separately because image.tag holds only the tag;
+    # the two are distinct values so Flux image-automation can maintain them
+    # through its own setters. Omitting the digest here would leave this
+    # init container floating on the tag while the main container stayed
+    # pinned, so a restart could run a DIFFERENT synapse build than the one
+    # that writes the config it generates.
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
     imagePullPolicy: IfNotPresent
     command: ["python3", "-c"]
     args:

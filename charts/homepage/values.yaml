@@ -204,7 +204,7 @@ volumeMounts:
 # @schema
 initContainers:
   - name: seed-config
-    image: '{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}'
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
     command: ['sh', '-c']
     args:
       - |

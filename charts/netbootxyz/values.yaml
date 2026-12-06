@@ -206,7 +206,7 @@ volumeMounts: []
 initContainers:
   - name: seed-menu
     enabled: '{{ .Values.customMenu.enabled }}'
-    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
     imagePullPolicy: '{{ .Values.image.pullPolicy }}'
     command: ["sh", "-c"]
     args:

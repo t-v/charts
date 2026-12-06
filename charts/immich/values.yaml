@@ -226,7 +226,7 @@ components:
       # which is the order that matters: no point rendering config for a
       # database that is not up.
       - name: render-config
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
         command: ['node', '-e']
         args:
           - |

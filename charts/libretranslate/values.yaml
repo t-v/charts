@@ -97,7 +97,7 @@ initContainers:
     # Rendered through tpl by common.deployment, so this follows the main
     # image even after Image Updater rewrites the tag. Hardcoding a
     # version here would silently drift from the app container.
-    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
     command: ["/bin/bash", "-c"]
     args:
       - |

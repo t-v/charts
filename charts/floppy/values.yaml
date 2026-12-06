@@ -332,7 +332,7 @@ bootstrap:
   # Floppy's own image: this runs manage.py against Floppy's models, so it
   # needs the app code and its venv, not a generic shell. Templated so it
   # follows the digest Image Updater writes above.
-  image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+  image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
   command: ["/bin/sh", "-c"]
   ttlSecondsAfterFinished: 3600
   # No rbac block: this talks only to Postgres, never to the Kubernetes

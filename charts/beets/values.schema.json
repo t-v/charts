@@ -369,7 +369,7 @@
               "type": "integer"
             },
             "image": {
-              "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}",
+              "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}",
               "title": "image",
               "type": "string"
             },

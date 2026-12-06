@@ -755,7 +755,7 @@ initContainers:
   # etc, which only exist once a consumer populates `webAssets.data` with
   # those filenames - see the volumes/branding comments above.
   - name: seed-webindex
-    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
     imagePullPolicy: IfNotPresent
     command: ['sh', '-c']
     args:

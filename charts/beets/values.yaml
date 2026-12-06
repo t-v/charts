@@ -292,7 +292,7 @@ jobs:
     # so the next scheduled run resumes.
     activeDeadlineSeconds: 21600
     restartPolicy: OnFailure
-    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}'
+    image: '{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}'
     command: ["/bin/sh", "-c"]
     script: |
       set -eu

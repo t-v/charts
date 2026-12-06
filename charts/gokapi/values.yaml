@@ -342,7 +342,7 @@ volumeMounts:
 # @schema
 initContainers:
   - name: render-config
-    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
     imagePullPolicy: IfNotPresent
     command: ["/bin/sh", "-c"]
     args:
@@ -422,7 +422,7 @@ initContainers:
   # it, e.g. after changing Authentication.Username - it renames the
   # existing super-admin.
   - name: bootstrap-admin
-    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
     imagePullPolicy: IfNotPresent
     command: ["/bin/sh", "-c"]
     args:

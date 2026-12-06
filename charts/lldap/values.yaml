@@ -203,7 +203,7 @@ initContainers:
     # Must be the SAME image as the main container, hence the template
     # rather than a literal - hardcoding a tag here would let the two
     # drift the moment an image updater pins image.tag to a new digest.
-    image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+    image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
     imagePullPolicy: IfNotPresent
     command: ["/bin/sh", "-c"]
     args:

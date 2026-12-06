@@ -93,7 +93,7 @@
           "title": "env"
         },
         "image": {
-          "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}",
+          "default": "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}",
           "description": "Floppy's own image: this runs manage.py against Floppy's models, so it\nneeds the app code and its venv, not a generic shell. Templated so it\nfollows the digest Image Updater writes above.",
           "title": "image",
           "type": "string"
