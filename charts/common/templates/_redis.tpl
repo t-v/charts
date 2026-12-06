@@ -27,7 +27,7 @@ re-derive it.
 
 ⚠️ `extraImages.redis` is REQUIRED, and deliberately has no default here. The
 version used to be hardcoded in this file as `quay.io/opstree/redis:v7.0.15`,
-where nothing tracked it: no chart declared it, so Argo CD Image Updater never
+where nothing tracked it: no chart declared it, so image automation never
 saw it and it sat 33 releases behind. Declaring it per chart puts it in the
 chart's own values.yaml, which is both where a human looks and where the
 updater writes the resolved digest back. A chart that enables redis without it

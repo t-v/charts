@@ -37,12 +37,12 @@ image:
   # is not the app - it is the thing that serves the app's assets, and
   # there is no upside to discovering a major nginx behaviour change
   # (default MIME handling, HTTP/3, config syntax) during an unattended
-  # restart of a widget. Argo CD Image Updater still moves the DIGEST
+  # restart of a widget. Flux image automation still moves the DIGEST
   # within the pinned minor line, so security fixes land; the minor line
   # does not move without a human.
   tag: "1.29-alpine"
 
-# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# Every other image this chart runs. Tracked by Flux image automation exactly
 # like `image` above - see the `common` library chart's values.
 #
 # Both of these are BUILD TOOLING, not the app: this pod assembles its own

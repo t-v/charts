@@ -356,9 +356,3 @@ resources:
 # if this is ever scaled.
 autoscaling:
   enabled: false
-
-# Left at the chart default; a consuming GitOps repo's own ApplicationSet
-# typically supplies the write-back configuration for a local chart - see
-# charts/common's own values.yaml for the shape.
-imageUpdater:
-  enabled: false

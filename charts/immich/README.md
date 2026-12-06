@@ -133,11 +133,9 @@ Kubernetes: `>=1.23.0-0`
 | extraImages.postgres.tag | string | `""` |  |
 | extraImages.redis.repository | string | `"quay.io/opstree/redis"` |  |
 | extraImages.redis.tag | string | `""` |  |
-| image.autoUpdate | bool | `false` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.repository | string | `"ghcr.io/immich-app/immich-server"` |  |
 | image.tag | string | `""` |  |
-| imageUpdater.enabled | bool | `false` |  |
 | immichConfig | object | `{}` |  |
 | ingress.enabled | bool | `false` |  |
 | ingress.hosts | list | `[]` |  |

@@ -154,7 +154,6 @@
       "title": "extraEnv"
     },
     "extraImages": {
-      "description": "Every other image this chart runs. Tracked by Argo CD Image Updater exactly\nlike `image` above - see the `common` library chart's values.\n\nThe render-db-config initContainer below deliberately does NOT appear here:\nit reuses `image` through a tpl'd\n'{{ .Values.image.repository }}:{{ .Values.image.tag }}' so its PyYAML can\nnever drift from the homeserver it renders config for.",
       "properties": {
         "dependencyWait": {
           "description": "busybox for the wait-for-postgres initContainer common.deployment injects\nbecause `postgres.enabled: true` below.",
@@ -255,38 +254,10 @@
       "required": [],
       "title": "initContainers"
     },
-    "integration": {
-      "description": "Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires\nits own Application name, namespace and write-back target.\n\nNOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see\nthis chart's `common` library dependency for the full field list.",
-      "properties": {
-        "argocdImageUpdater": {
-          "properties": {
-            "enabled": {
-              "default": false,
-              "title": "enabled",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ],
-          "title": "argocdImageUpdater",
-          "type": "object"
-        }
-      },
-      "required": [
-        "argocdImageUpdater"
-      ],
-      "title": "integration",
-      "type": "object"
-    },
     "jobs": {
-      "additionalProperties": {
-        "additionalProperties": true,
-        "type": "object"
-      },
-      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: \"echo \\\"do the thing\\\"\"  # passed as the single arg to command\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
       "required": [],
-      "title": "jobs"
+      "title": "jobs",
+      "type": "object"
     },
     "livenessProbe": {
       "description": "/health is served on every HTTP listener regardless of the `resources`\nlist, so it answers even though only the `client` resource is enabled by\ndefault. It is a static 200 - it says the reactor is alive, not that the\ndatabase is happy, which is exactly what a liveness probe should test.",
@@ -819,7 +790,6 @@
   },
   "required": [
     "image",
-    "integration",
     "extraImages",
     "strategyType",
     "args",

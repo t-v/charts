@@ -8,9 +8,8 @@ type: application
 # this by hand. See scripts/bump-versions.sh.
 version: 0.1.11
 
-# image.tag, injected by the consuming GitOps repo's ApplicationSet (see
-# integration.argocdImageUpdater in charts/common), is the version actually
-# running - this is only a fallback for `helm show chart` / Artifact Hub,
+# image.tag, set by the consuming GitOps repo and maintained there by Flux
+# image automation, is the version actually running - this is only a fallback for `helm show chart` / Artifact Hub,
 # since Chart.yaml requires appVersion to be a literal, not a template
 # expression.
 appVersion: "3.3.0"

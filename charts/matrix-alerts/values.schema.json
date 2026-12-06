@@ -130,7 +130,7 @@
         "additionalProperties": true,
         "type": "object"
       },
-      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and `common.imageupdater` derive an ImageUpdater entry for each with\n`updateStrategy: digest` and a helm write-back target pointing at this exact\npath - so the resolved `\u003ctag\u003e\ntag and a bad image is revertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"              # the updater appends\n    # updateStrategy: digest    # default; overridable per entry\n    # alias: redis              # defaults to the key\n    # allowTags: \"regexp:^v7\\\\.\"\n    # ignoreTags: [\"latest\"]\n    # pullSecret: \"\"\n    # platforms: [\"linux/amd64\"]\n    # enabled: false            # keep the value, drop it from the CR\n```",
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and gives Flux image automation a values path to write to - so the\nresolved digest is committed back next to the tag and a bad image is\nrevertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"\n    digest: \"sha256:...\"   # maintained by Flux image automation\n```",
       "required": [],
       "title": "extraImages"
     },
@@ -196,94 +196,10 @@
       "title": "ingress",
       "type": "object"
     },
-    "integration": {
-      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
-      "properties": {
-        "argocdImageUpdater": {
-          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
-          "properties": {
-            "applicationName": {
-              "default": "",
-              "description": "Name of the Argo CD Application to match. Usually the chart name.",
-              "title": "applicationName",
-              "type": "string"
-            },
-            "defaultTag": {
-              "default": "",
-              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
-              "title": "defaultTag",
-              "type": "string"
-            },
-            "defaultUpdateStrategy": {
-              "default": "digest",
-              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
-              "enum": [
-                "digest",
-                "semver",
-                "name",
-                "latest"
-              ],
-              "required": [],
-              "title": "defaultUpdateStrategy"
-            },
-            "enabled": {
-              "default": false,
-              "title": "enabled",
-              "type": "boolean"
-            },
-            "images": {
-              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
-              "items": {
-                "additionalProperties": true,
-                "required": [],
-                "type": "object"
-              },
-              "required": [],
-              "title": "images"
-            },
-            "primaryAlias": {
-              "default": "",
-              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
-              "title": "primaryAlias",
-              "type": "string"
-            },
-            "targetNamespace": {
-              "default": "argocd",
-              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
-              "title": "targetNamespace",
-              "type": "string"
-            },
-            "writeBackConfig": {
-              "additionalProperties": true,
-              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
-              "required": [],
-              "title": "writeBackConfig"
-            }
-          },
-          "required": [
-            "targetNamespace",
-            "applicationName",
-            "defaultTag",
-            "primaryAlias"
-          ],
-          "title": "argocdImageUpdater",
-          "type": "object"
-        }
-      },
-      "required": [
-        "argocdImageUpdater"
-      ],
-      "title": "integration",
-      "type": "object"
-    },
     "jobs": {
-      "additionalProperties": {
-        "additionalProperties": true,
-        "type": "object"
-      },
-      "description": "One-off and scheduled work, rendered by `{{- include \"common.jobs\" . }}`\nin `templates/jobs.yaml`. A map keyed by job name; objects are named\n`\u003cfullname\u003e-\u003ckey\u003e`.\n\nThe sharp edges:\n  - `hook` is optional and unset by default. Set it only on a Job - a\n    CronJob must never be a hook, because hooks are re-created on every\n    sync and Argo would delete the schedule and its history each time.\n  - `ttlSecondsAfterFinished` has no default on purpose. The default delete\n    policy `BeforeHookCreation` keeps the last run's pod - and therefore\n    its logs - until the next run replaces it.\n  - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects\n    are placed one sync-wave ahead of the workload.\n  - `image` is passed through `tpl`, so `\"{{ .Values.image.repository }}:...\"`\n    works and the job follows whatever tag Image Updater wrote back.\n  - `script` and `args` are mutually exclusive; exactly one is required.\n\n```yaml\njobs:\n  prune-cache:\n    enabled: true\n    kind: CronJob                  # \"Job\" (default) or \"CronJob\"\n    schedule: \"0 3 * * *\"          # required when kind is CronJob\n    timeZone: Europe/Brussels\n    concurrencyPolicy: Forbid      # default\n    successfulJobsHistoryLimit: 3\n    failedJobsHistoryLimit: 1\n    startingDeadlineSeconds: 300\n    suspend: false\n    hook: PostSync                 # omit for a normal, non-hook resource\n    hookDeletePolicy: BeforeHookCreation\n    syncWave: \"1\"\n    backoffLimit: 6\n    ttlSecondsAfterFinished: 86400\n    restartPolicy: OnFailure\n    image: quay.io/curl/curl:8.22.0\n    imagePullPolicy: IfNotPresent\n    command: [\"/bin/sh\", \"-c\"]\n    script: \"echo \\\"do the thing\\\"\"  # passed as the single arg to command\n    args: []                       # alternative to script\n    env: []\n    envFrom: []\n    volumes: []\n    volumeMounts: []\n    resources: {}\n    podSecurityContext: {}\n    securityContext: {}\n    nodeSelector: {}\n    tolerations: []\n    affinity: {}\n    initContainers: []\n    extraContainers: []\n    labels: {}\n    annotations: {}\n    podAnnotations: {}\n    serviceAccount:\n      create: true                 # default false\n      name: \"\"                     # defaults to \u003cfullname\u003e-\u003ckey\u003e\n    rbac:\n      enabled: true                # implies serviceAccount.create\n      scope: namespace             # or \"cluster\" for ClusterRole(Binding)\n      rules:                       # required when rbac.enabled\n        - apiGroups: [\"\"]\n          resources: [\"secrets\"]\n          verbs: [\"get\", \"create\"]\n```",
       "required": [],
-      "title": "jobs"
+      "title": "jobs",
+      "type": "object"
     },
     "livenessProbe": {
       "description": "Both probes hit /metrics rather than /alerts: /alerts only answers\nPOST with credentials, so probing it would either fail or post an\nempty alert.",

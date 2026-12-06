@@ -79,23 +79,6 @@ _ingress.tpl. There is no ingress controller in this cluster - `ingress:` in a
 values file renders a Gateway API HTTPRoute via common.httproute.
 */}}
 
-{{/*
-Strip the digest from a tag.
-
-Argo CD Image Updater writes `<tag>@sha256:<digest>` back into values.yaml, so
-`image.tag` is usually NOT a bare tag. That is deliberate - the digest is the
-only thing that makes a rollback to an exact image possible - but the ImageUpdater
-CR's own `imageName` must carry the TAG it is tracking, not the digest it last
-resolved. Feeding the digest back in pins the tracker to the image it already
-found and it never updates again.
-
-  v1.2.3@sha256:abc...  ->  v1.2.3
-  latest                ->  latest
-*/}}
-{{- define "common.cleanTag" -}}
-{{- $t := . | toString -}}
-{{- if contains "@" $t }}{{ first (splitList "@" $t) }}{{ else }}{{ $t }}{{ end -}}
-{{- end -}}
 
 {{/*
 Resolve one entry of `.Values.extraImages` to a full `repository:tag` string.
@@ -106,11 +89,10 @@ be a literal buried in a template or a values file. Nothing tracked them, so
 they went stale silently: the Redis default in _redis.tpl was 33 releases behind
 before anyone looked.
 
-`extraImages` makes them first-class values, which gives two things at once:
-the version is declared in the chart that runs it, and common.imageupdater can
-derive an ImageUpdater entry for it with a helm write-back target - so the
-digest lands back in git next to the tag, and a bad image can be reverted by
-reverting a commit.
+`extraImages` makes them first-class values, so the version is declared in the
+chart that runs it rather than buried in a template, and Flux image automation
+can maintain its digest - the digest lands back in git next to the tag, and a
+bad image can be reverted by reverting a commit.
 
   # values.yaml
   extraImages:
@@ -121,7 +103,7 @@ reverting a commit.
   # template, or any values string that is rendered through tpl
   {{ include "common.imageRef" (dict "ctx" $ "key" "redis") }}
 
-The DIGEST IS KEPT here, unlike common.cleanTag above: this is what actually
+The DIGEST IS KEPT here: this is what actually
 runs, and running the exact bytes git records is the entire point.
 
 A digest may be written either way round:

@@ -54,7 +54,6 @@ Kubernetes: `>=1.23.0-0`
 | image.repository | string | `"ghcr.io/connorgallopo/tracearr"` |  |
 | image.tag | string | `""` |  |
 | ingress | object | `{"enabled":false,"hosts":[]}` | Gateway API HTTPRoute configuration. Disabled by default - a consuming GitOps repo supplies a real hostname through its own values override.  WARNING: Tracearr uses WebSocket (Socket.io) for real-time dashboard/mobile updates and SSE for session streaming - upstream's own ingress docs call out that a proxy must support HTTP upgrades and long-lived connections. Envoy Gateway supports upgrades natively (no special annotation needed, unlike nginx), but check any gateway-wide request timeout a consumer may have configured; a short one will stall the dashboard's live-updating cards. |
-| integration.argocdImageUpdater.enabled | bool | `false` |  |
 | livenessProbe.failureThreshold | int | `3` |  |
 | livenessProbe.httpGet.path | string | `"/health"` |  |
 | livenessProbe.httpGet.port | string | `"http"` |  |

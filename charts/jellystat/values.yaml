@@ -17,7 +17,7 @@ image:
   pullPolicy: IfNotPresent
   tag: ""
 
-# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
+# Every other image this chart runs. Tracked by Flux image automation exactly
 # like `image` above - see the `common` library chart's values.
 extraImages:
   # busybox for the wait-for-postgres initContainer common.deployment

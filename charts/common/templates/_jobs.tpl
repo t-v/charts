@@ -371,7 +371,7 @@ spec:
       {{- /* tpl'd so a chart can reuse its own image - charts whose job talks
              to the app through the app's own tooling (a Django manage.py, a CLI
              baked into the image) need the exact same build. Hardcoding it here
-             would pin a second copy of the tag that Argo CD Image Updater does
+             would pin a second copy of the tag that Flux image automation does
              not rewrite, so the Job would silently drift onto an older image.
              Plain strings like garage's alpine/k8s are unaffected. */}}
       image: {{ tpl (required (printf "jobs.%s.image is required" $key) $cfg.image) $root | quote }}

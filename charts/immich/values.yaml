@@ -6,10 +6,10 @@
 # CLIP and face-recognition search.
 #
 # WARNING: Immich's startup database migrations are ONE-WAY. image.tag is
-# deliberately pinned and NOT auto-updated by this chart (imageUpdater.enabled
-# is false below, see that comment) - an unattended version bump would be an
-# unreviewed schema change against a photo library that cannot be rolled back
-# cleanly. Bump it by hand, after reading the release notes.
+# deliberately pinned and NOT tracked by Flux image automation - an
+# unattended version bump would be an unreviewed schema change against a
+# photo library that cannot be rolled back cleanly. Bump it by hand, after
+# reading the release notes.
 #
 # TWO DEPLOYMENTS FROM ONE CHART: the server (API + web + workers) and the
 # machine-learning service (CLIP + face recognition), both rendered by
@@ -24,12 +24,6 @@ image:
   repository: ghcr.io/immich-app/immich-server
   pullPolicy: IfNotPresent
   tag: ""
-  # The opt-out, stated explicitly rather than left to the absence of
-  # templates/imageupdater.yaml - see the WARNING on this file's header for
-  # why. A consuming GitOps repo wiring every local chart's imageUpdater on
-  # by default (see integration.argocdImageUpdater in charts/common) should
-  # respect this chart's own choice to stay off it.
-  autoUpdate: false
 
 # Every other image this chart runs. See charts/common/values.yaml for why
 # these are declared rather than left as library defaults - each is tracked
@@ -55,10 +49,9 @@ extraImages:
   # rebuild of any vchordrq indexes. Treat it like a migration, with a
   # backup first.
   #
-  # Never auto-updated, even if this chart ever grows an imageupdater
-  # template. `image.autoUpdate: false` above only opts the SERVER image
-  # out; extraImages are tracked independently, and a digest bump here is
-  # a rolling restart of the database, not a redeploy of a stateless app.
+  # Never tracked by image automation: this entry is deliberately left out,
+  # and a digest bump here is a rolling restart of the database, not a
+  # redeploy of a stateless app.
   postgres:
     repository: ghcr.io/tensorchord/cloudnative-vectorchord
     tag: ""
@@ -468,9 +461,4 @@ resources:
     memory: 4Gi
 
 autoscaling:
-  enabled: false
-
-# Deliberately off. See the comment on image.tag - Immich's startup
-# migrations are one way, so version changes should be reviewed by hand.
-imageUpdater:
   enabled: false

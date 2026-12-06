@@ -196,14 +196,13 @@ image:
 
 # initImage.pullPolicy stays separate because templates/workload.yaml reads
 # it directly - the repository/tag for this init container live under
-# extraImages.init below so Argo CD Image Updater can track and digest-pin
+# extraImages.init below so Flux image automation can track and digest-pin
 # them.
 initImage:
   pullPolicy: IfNotPresent
 
-# Every image this chart runs besides `image` above. Tracked by Argo CD
-# Image Updater through templates/imageupdater.yaml - see the `common`
-# library chart's values.
+# Every image this chart runs besides `image` above. Tracked by Flux image
+# automation - see the `common` library chart's values.
 extraImages:
   # busybox for the init container in templates/workload.yaml, which sed's the
   # RPC secret into garage.toml.

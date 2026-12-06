@@ -21,14 +21,6 @@ image:
   # unpinning the digest.
   digest: ""
   pullPolicy: IfNotPresent
-  # @schema
-  # type: boolean
-  # @schema
-  # -- Set to `false` to remove THIS chart's primary image from the
-  # ImageUpdater CR while leaving every entry in `extraImages` tracked. Useful
-  # for an app whose primary version must not move unattended (one-way startup
-  # migrations) while its sidecars should still be kept current.
-  # autoUpdate: true
 
 # @schema
 # additionalProperties:
@@ -39,23 +31,16 @@ image:
 # containers, the Redis an operator starts, a bootstrap job's kubectl.
 #
 # Declaring them here lets `common.imageRef` resolve the string the pod spec
-# needs, and `common.imageupdater` derive an ImageUpdater entry for each with
-# `updateStrategy: digest` and a helm write-back target pointing at this exact
-# path - so the resolved `<tag>@sha256:<digest>` is committed back next to the
-# tag and a bad image is revertible with `git revert`.
+# needs, and gives Flux image automation a values path to write to - so the
+# resolved digest is committed back next to the tag and a bad image is
+# revertible with `git revert`.
 #
 # ```yaml
 # extraImages:
 #   redis:
 #     repository: quay.io/opstree/redis
-#     tag: "v7.0.15"              # the updater appends @sha256:... here
-#     # updateStrategy: digest    # default; overridable per entry
-#     # alias: redis              # defaults to the key
-#     # allowTags: "regexp:^v7\\."
-#     # ignoreTags: ["latest"]
-#     # pullSecret: ""
-#     # platforms: ["linux/amd64"]
-#     # enabled: false            # keep the value, drop it from the CR
+#     tag: "v7.0.15"
+#     digest: "sha256:..."   # maintained by Flux image automation
 # ```
 extraImages: {}
 
@@ -344,151 +329,4 @@ affinity: {}
 # reading. See `common.affinity` in `_helpers.tpl` for the full reasoning and
 # the incident that set the default.
 affinityWorkerWeight: 20
-
-# -- Integrations with tooling that lives OUTSIDE this chart - things a
-# consuming GitOps repo opts into, never something this chart turns on for
-# itself. Every subsection here must default to disabled, because this chart
-# is published and consumed by repositories other than the one that wrote it.
-integration:
-  # -- ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when
-  # enabled.
-  #
-  # ⚠️ A chart built on common must NOT set this block itself, and must not
-  # flip `enabled: true` in its own values.yaml. A CONSUMING repository's
-  # ApplicationSet injects the whole block through a Helm values override
-  # (e.g. `helm.valuesObject` on an Argo CD Application). This chart only
-  # contributes the IMAGES (`image` and `extraImages` above); this block
-  # says where the consumer wants the result written back to.
-  argocdImageUpdater:
-    # @schema
-    # type: boolean
-    # @schema
-    enabled: false
-    # -- Target namespace for the ImageUpdater CRD (where the
-    # argocd-image-updater controller watches).
-    targetNamespace: argocd
-    # -- Name of the Argo CD Application to match. Usually the chart name.
-    applicationName: ""
-    # -- Fallback tag for the PRIMARY image when `image.tag` is empty - the
-    # tag the consumer names for this app, which is otherwise lost.
-    defaultTag: ""
-    # @schema
-    # enum: [digest, semver, name, latest]
-    # @schema
-    # -- Strategy for every DERIVED entry. `digest` is the whole point: it
-    # follows a tag and writes the resolved digest back to git, which is what
-    # makes rolling back to one exact image possible. Overridable per entry.
-    defaultUpdateStrategy: digest
-    # -- Alias of the primary image in the CR. Defaults to the chart name.
-    primaryAlias: ""
-    # @schema
-    # additionalProperties: true
-    # @schema
-    # -- Write-back configuration for the resolved digest.
-    #
-    # ```yaml
-    # writeBackConfig:
-    #   method: git
-    #   gitConfig:
-    #     repository: "git@github.com:org/repo.git"
-    #     branch: "main"
-    #     writeBackTarget: "helmvalues:./values.yaml"
-    # ```
-    writeBackConfig: {}
-    # @schema
-    # items:
-    #   type: object
-    #   additionalProperties: true
-    # @schema
-    # -- The ESCAPE HATCH, appended verbatim to the entries derived from
-    # `image` and `extraImages`. Only needed for something those two cannot
-    # express (a kustomize write-back target, an image that does not live at
-    # a values path). Prefer `extraImages`.
-    #
-    # ```yaml
-    # images:
-    #   - alias: "myapp"
-    #     imageName: "ghcr.io/myorg/myapp:latest"
-    #     commonUpdateSettings:
-    #       updateStrategy: "digest"
-    #       allowTags: "regexp:^[0-9]+\\.[0-9]+$"
-    #       ignoreTags: ["latest", "dev"]
-    #     manifestTargets:
-    #       helm:
-    #         name: "image.name"
-    #         tag: "image.tag"
-    # ```
-    images: []
-
-# @schema
-# additionalProperties:
-#   type: object
-#   additionalProperties: true
-# @schema
-# -- One-off and scheduled work, rendered by `{{- include "common.jobs" . }}`
-# in `templates/jobs.yaml`. A map keyed by job name; objects are named
-# `<fullname>-<key>`.
-#
-# The sharp edges:
-#   - `hook` is optional and unset by default. Set it only on a Job - a
-#     CronJob must never be a hook, because hooks are re-created on every
-#     sync and Argo would delete the schedule and its history each time.
-#   - `ttlSecondsAfterFinished` has no default on purpose. The default delete
-#     policy `BeforeHookCreation` keeps the last run's pod - and therefore
-#     its logs - until the next run replaces it.
-#   - `rbac.enabled` implies `serviceAccount.create`, and the RBAC objects
-#     are placed one sync-wave ahead of the workload.
-#   - `image` is passed through `tpl`, so `"{{ .Values.image.repository }}:..."`
-#     works and the job follows whatever tag Image Updater wrote back.
-#   - `script` and `args` are mutually exclusive; exactly one is required.
-#
-# ```yaml
-# jobs:
-#   prune-cache:
-#     enabled: true
-#     kind: CronJob                  # "Job" (default) or "CronJob"
-#     schedule: "0 3 * * *"          # required when kind is CronJob
-#     timeZone: Europe/Brussels
-#     concurrencyPolicy: Forbid      # default
-#     successfulJobsHistoryLimit: 3
-#     failedJobsHistoryLimit: 1
-#     startingDeadlineSeconds: 300
-#     suspend: false
-#     hook: PostSync                 # omit for a normal, non-hook resource
-#     hookDeletePolicy: BeforeHookCreation
-#     syncWave: "1"
-#     backoffLimit: 6
-#     ttlSecondsAfterFinished: 86400
-#     restartPolicy: OnFailure
-#     image: quay.io/curl/curl:8.22.0
-#     imagePullPolicy: IfNotPresent
-#     command: ["/bin/sh", "-c"]
-#     script: "echo \"do the thing\""  # passed as the single arg to command
-#     args: []                       # alternative to script
-#     env: []
-#     envFrom: []
-#     volumes: []
-#     volumeMounts: []
-#     resources: {}
-#     podSecurityContext: {}
-#     securityContext: {}
-#     nodeSelector: {}
-#     tolerations: []
-#     affinity: {}
-#     initContainers: []
-#     extraContainers: []
-#     labels: {}
-#     annotations: {}
-#     podAnnotations: {}
-#     serviceAccount:
-#       create: true                 # default false
-#       name: ""                     # defaults to <fullname>-<key>
-#     rbac:
-#       enabled: true                # implies serviceAccount.create
-#       scope: namespace             # or "cluster" for ClusterRole(Binding)
-#       rules:                       # required when rbac.enabled
-#         - apiGroups: [""]
-#           resources: ["secrets"]
-#           verbs: ["get", "create"]
-# ```
 jobs: {}

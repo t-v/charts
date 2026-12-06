@@ -10,7 +10,7 @@ Independent chart rather than the upstream jellyfin/jellyfin one - that
 values file is ~592 lines, of which roughly 440 never do anything: a
 disabled 132-line NetworkPolicy, a disabled metrics/ServiceMonitor block, and
 an `initContainers` key upstream itself marks "DEPRECATED ... will be
-removed after 2030". This chart also covers the ImageUpdater CR and a
+removed after 2030". This chart also covers a
 plugin-config ConfigMap that upstream's chart has nowhere to express.
 
 **Homepage:** <https://jellyfin.org>
@@ -57,7 +57,6 @@ Kubernetes: `>=1.23.0-0`
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.repository | string | `"ghcr.io/jellyfin/jellyfin"` |  |
 | image.tag | string | `""` |  |
-| imageUpdater.enabled | bool | `false` |  |
 | ingress.enabled | bool | `false` |  |
 | ingress.hosts | list | `[]` |  |
 | initContainers | list | see values.yaml | Four init containers that seed Jellyfin's config volume on an empty install and keep it in step afterwards: install-plugins (fetches and pins plugin versions from plugins.tsv), seed-plugin-configs (writes each plugin's own config XML, with secrets merged in from a separate mount), seed-branding (copies branding.xml) and seed-webindex (patches Jellyfin's own index.html, for example to inject a custom script or stylesheet). See each one's own comments in values.yaml for why it exists and what "seed, never overwrite" means for that file. @schema items:   type: object   additionalProperties: true @schema |

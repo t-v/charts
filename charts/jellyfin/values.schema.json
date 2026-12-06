@@ -329,21 +329,6 @@
       "title": "image",
       "type": "object"
     },
-    "imageUpdater": {
-      "description": "Left at the chart default; a consuming GitOps repo's own ApplicationSet\ntypically supplies the write-back configuration for a local chart - see\ncharts/common's own values.yaml for the shape.",
-      "properties": {
-        "enabled": {
-          "default": false,
-          "title": "enabled",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "enabled"
-      ],
-      "title": "imageUpdater",
-      "type": "object"
-    },
     "ingress": {
       "properties": {
         "enabled": {
@@ -375,86 +360,6 @@
       },
       "required": [],
       "title": "initContainers"
-    },
-    "integration": {
-      "description": "Integrations with tooling that lives OUTSIDE this chart - things a\nconsuming GitOps repo opts into, never something this chart turns on for\nitself. Every subsection here must default to disabled, because this chart\nis published and consumed by repositories other than the one that wrote it.",
-      "properties": {
-        "argocdImageUpdater": {
-          "description": "ArgoCD Image Updater configuration. Generates an ImageUpdater CRD when\nenabled.\n\n⚠️ A chart built on common must NOT set this block itself, and must not\nflip `enabled: true` in its own values.yaml. A CONSUMING repository's\nApplicationSet injects the whole block through a Helm values override\n(e.g. `helm.valuesObject` on an Argo CD Application). This chart only\ncontributes the IMAGES (`image` and `extraImages` above); this block\nsays where the consumer wants the result written back to.",
-          "properties": {
-            "applicationName": {
-              "default": "",
-              "description": "Name of the Argo CD Application to match. Usually the chart name.",
-              "title": "applicationName",
-              "type": "string"
-            },
-            "defaultTag": {
-              "default": "",
-              "description": "Fallback tag for the PRIMARY image when `image.tag` is empty - the\ntag the consumer names for this app, which is otherwise lost.",
-              "title": "defaultTag",
-              "type": "string"
-            },
-            "defaultUpdateStrategy": {
-              "default": "digest",
-              "description": "Strategy for every DERIVED entry. `digest` is the whole point: it\nfollows a tag and writes the resolved digest back to git, which is what\nmakes rolling back to one exact image possible. Overridable per entry.",
-              "enum": [
-                "digest",
-                "semver",
-                "name",
-                "latest"
-              ],
-              "required": [],
-              "title": "defaultUpdateStrategy"
-            },
-            "enabled": {
-              "default": false,
-              "title": "enabled",
-              "type": "boolean"
-            },
-            "images": {
-              "description": "The ESCAPE HATCH, appended verbatim to the entries derived from\n`image` and `extraImages`. Only needed for something those two cannot\nexpress (a kustomize write-back target, an image that does not live at\na values path). Prefer `extraImages`.\n\n```yaml\nimages:\n  - alias: \"myapp\"\n    imageName: \"ghcr.io/myorg/myapp:latest\"\n    commonUpdateSettings:\n      updateStrategy: \"digest\"\n      allowTags: \"regexp:^[0-9]+\\\\.[0-9]+$\"\n      ignoreTags: [\"latest\", \"dev\"]\n    manifestTargets:\n      helm:\n        name: \"image.name\"\n        tag: \"image.tag\"\n```",
-              "items": {
-                "additionalProperties": true,
-                "required": [],
-                "type": "object"
-              },
-              "required": [],
-              "title": "images"
-            },
-            "primaryAlias": {
-              "default": "",
-              "description": "Alias of the primary image in the CR. Defaults to the chart name.",
-              "title": "primaryAlias",
-              "type": "string"
-            },
-            "targetNamespace": {
-              "default": "argocd",
-              "description": "Target namespace for the ImageUpdater CRD (where the\nargocd-image-updater controller watches).",
-              "title": "targetNamespace",
-              "type": "string"
-            },
-            "writeBackConfig": {
-              "additionalProperties": true,
-              "description": "Write-back configuration for the resolved digest.\n\n```yaml\nwriteBackConfig:\n  method: git\n  gitConfig:\n    repository: \"git\n    branch: \"main\"\n    writeBackTarget: \"helmvalues:./values.yaml\"\n```",
-              "required": [],
-              "title": "writeBackConfig"
-            }
-          },
-          "required": [
-            "targetNamespace",
-            "applicationName",
-            "defaultTag",
-            "primaryAlias"
-          ],
-          "title": "argocdImageUpdater",
-          "type": "object"
-        }
-      },
-      "required": [
-        "argocdImageUpdater"
-      ],
-      "title": "integration",
-      "type": "object"
     },
     "jobs": {
       "description": "Jellyfin backup automation, disabled by default. CronJobs rather\nthan a Jellyfin setting: Jellyfin 12's backup API (POST\n/Backup/Create) is on-demand only, with no scheduler and no retention\npolicy, so both have to live here. backup-db takes frequent,\nsmall, database-only backups; backup-full takes rarer, full backups\nincluding media metadata and config. A consuming GitOps repo enables\nthese and supplies real NFS/storage mounts, a real API key Secret,\nand schedules that do not collide with the rest of its backup\nwindow.",
@@ -1291,7 +1196,6 @@
     "configMaps",
     "pluginConfigs",
     "jobs",
-    "imageUpdater",
     "serviceAccount",
     "resources",
     "autoscaling"

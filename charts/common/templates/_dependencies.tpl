@@ -30,7 +30,7 @@ namespace) is listed explicitly:
 Set `dependencies: []` and leave postgres/redis disabled to opt out entirely.
 
 The wait image comes from `extraImages.dependencyWait`, so each chart that
-renders a wait declares it and Argo CD Image Updater digest-pins it there:
+renders a wait declares it and Flux image automation digest-pins it there:
 
   extraImages:
     dependencyWait:

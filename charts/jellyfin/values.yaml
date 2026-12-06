@@ -4,7 +4,7 @@
 #
 # Jellyfin media server (https://jellyfin.org).
 #
-# This chart absorbs the ImageUpdater CR and a plugin-inventory ConfigMap
+# This chart absorbs a plugin-inventory ConfigMap
 # that upstream's own chart has nowhere to express, plus two backup
 # CronJobs for Jellyfin 12's on-demand-only backup API. It ships no
 # branding, no plugin inventory, no media libraries and no backup targets
@@ -1114,13 +1114,6 @@ jobs:
         memory: 64Mi
       limits:
         memory: 256Mi
-
-# Left at the chart default; a consuming GitOps repo's own ApplicationSet
-# typically supplies the write-back configuration for a local chart - see
-# charts/common's own values.yaml for the shape.
-imageUpdater:
-  enabled: false
-
 serviceAccount:
   create: true
   automount: true

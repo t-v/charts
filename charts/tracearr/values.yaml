@@ -26,18 +26,6 @@ image:
   repository: ghcr.io/connorgallopo/tracearr
   pullPolicy: IfNotPresent
   tag: ""
-
-# Argo CD Image Updater. Disabled by default - a consuming GitOps repo wires
-# its own Application name, namespace and write-back target.
-#
-# NOTE: `integration.argocdImageUpdater`, NOT a bare `imageUpdater` key - see
-# this chart's `common` library dependency for the full field list.
-integration:
-  argocdImageUpdater:
-    enabled: false
-
-# Every other image this chart runs. Tracked by Argo CD Image Updater exactly
-# like `image` above - see the `common` library chart's values.
 extraImages:
   # TimescaleDB HA image, pinned via the ImageCatalog below rather than CNPG's
   # own operand image. The stock CNPG image has no timescaledb extension at
@@ -241,7 +229,7 @@ postgres:
     # which common.postgres explicitly `tpl`s, common.postgresCatalog renders
     # `catalog.images` with a bare `toYaml` and never evaluates a template
     # expression placed here. Keep this in sync with extraImages.timescaledb.tag
-    # by hand; Argo CD Image Updater still updates the latter, but THIS copy
+    # by hand; Flux image automation still updates the latter, but THIS copy
     # needs a manual edit to match.
     images:
       - major: 18

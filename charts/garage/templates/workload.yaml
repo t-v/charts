@@ -36,7 +36,7 @@ spec:
       initContainers:
         # Copies garage.toml from configmap to temporary etc volume and replaces RPC secret placeholder
         - name: {{ .Chart.Name }}-init
-          {{- /* sin: resolved from extraImages.init so Argo CD Image Updater
+          {{- /* sin: resolved from extraImages.init so Flux image automation
                  tracks it and writes the digest back to values.yaml. */}}
           image: {{ include "common.imageRef" (dict "ctx" $ "key" "init") | quote }}
           imagePullPolicy: {{ .Values.initImage.pullPolicy }}

@@ -49,7 +49,6 @@ Kubernetes: `>=1.23.0-0`
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.repository | string | `"ghcr.io/gethomepage/homepage"` |  |
 | image.tag | string | `""` |  |
-| imageUpdater.enabled | bool | `false` |  |
 | images.data | object | `{}` |  |
 | images.enabled | bool | `false` |  |
 | ingress.enabled | bool | `false` |  |

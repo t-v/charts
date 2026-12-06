@@ -13,7 +13,7 @@
 
 # -- The Rensaio image. See https://hub.docker.com/r/maxpiva/rensaio/tags -
 # Docker Hub publishes only `latest` for this image (amd64+arm64), so an
-# Argo CD Image Updater digest pin is the only way to get a real pin.
+# A digest pin from Flux image automation is the only way to get a real pin.
 image:
   repository: mirror.gcr.io/maxpiva/rensaio
   pullPolicy: IfNotPresent
