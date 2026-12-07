@@ -1,1 +1,104 @@
-{{- include "common.deployment" . }}
+{{- /*
+The avatar sidecar is assembled HERE rather than in values.yaml, and that is
+forced, not stylistic: values.yaml is validated as plain YAML by helm-schema
+and checked in CI, so it cannot carry the `{{- if .Values.avatars.enabled }}`
+guards that the container, its volume and its mount all need. The same
+pattern is used by speedtest's deployment.yaml - build the pieces, set them
+on a copied context, then delegate to common.deployment.
+
+⚠️ deepCopy before set. `set` mutates in place, and .Values is shared across
+every template in the render. Mutating it directly would leak the sidecar
+into whatever renders next, which is a bug that only shows up as a second
+object quietly growing a container it never asked for.
+*/ -}}
+{{- $ctx := deepCopy . }}
+
+{{- if .Values.avatars.enabled }}
+
+{{- if not .Values.avatars.existingSecret }}
+{{- fail "avatars.enabled is true but avatars.existingSecret is empty - the sidecar needs a read-only LLDAP account, and there is no safe default for one" }}
+{{- end }}
+
+{{- $a := .Values.avatars }}
+
+{{- /* The sidecar reaches LLDAP over the pod's own loopback, so the
+       credential never crosses the pod network. The port is the main
+       container's HTTP port, taken from services.main rather than restated,
+       so a chart that moves LLDAP's HTTP port does not silently leave the
+       sidecar pointing at the old one. */}}
+{{- $httpPort := 17170 }}
+{{- range .Values.services.main.ports }}
+{{- if eq .name "http" }}
+{{- $httpPort = .targetPort | default .port }}
+{{- end }}
+{{- end }}
+
+{{- /* ⚠️ NO `ports` BLOCK on this container, deliberately.
+
+       common.deployment renders a containerPort for every port of every
+       entry in `services`, all onto the MAIN container - so the avatar port
+       is already declared there, and declaring it here too made the API
+       server warn:
+
+         duplicate port name "avatars" with containers[0].ports[0], services
+         and probes that select ports by name will use containers[0]
+
+       i.e. a named-port lookup would resolve to the wrong container.
+       containerPort is informational only - the Service targets the port
+       NUMBER, traffic goes to the pod IP, and the kernel delivers it to
+       whichever process holds the socket - so omitting it changes no
+       routing and removes the ambiguity. The probes below name the number
+       for the same reason. */}}
+{{- $container := dict
+      "name" "avatars"
+      "image" (include "common.imageRef" (dict "ctx" $ "key" "avatars"))
+      "imagePullPolicy" ($.Values.image.pullPolicy | default "IfNotPresent")
+      "command" (list "python3" "-u" "/app/avatars.py")
+      "resources" $a.resources
+      "volumeMounts" (list (dict "name" "avatars-src" "mountPath" "/app" "readOnly" true))
+}}
+
+{{- $env := list
+      (dict "name" "LLDAP_AVATARS_LLDAP_URL" "value" (printf "http://127.0.0.1:%v" $httpPort))
+      (dict "name" "LLDAP_AVATARS_PORT" "value" (printf "%v" $a.port))
+      (dict "name" "LLDAP_AVATARS_PATH_PREFIX" "value" $a.pathPrefix)
+      (dict "name" "LLDAP_AVATARS_CACHE_TTL" "value" (printf "%v" $a.cacheTTL))
+      (dict "name" "LLDAP_AVATARS_CACHE_MAX_ENTRIES" "value" (printf "%v" $a.cacheMaxEntries))
+      (dict "name" "LLDAP_AVATARS_CACHE_CONTROL_MAX_AGE" "value" (printf "%v" $a.cacheControlMaxAge))
+      (dict "name" "LLDAP_AVATARS_TIMEOUT" "value" (printf "%v" $a.timeout))
+      (dict "name" "LLDAP_AVATARS_LOG_LEVEL" "value" $a.logLevel)
+      (dict "name" "LLDAP_AVATARS_USERNAME" "valueFrom" (dict "secretKeyRef" (dict "name" $a.existingSecret "key" $a.usernameKey)))
+      (dict "name" "LLDAP_AVATARS_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $a.existingSecret "key" $a.passwordKey)))
+}}
+{{- $_ := set $container "env" $env }}
+
+{{- /* ⚠️ /healthz on the SIDECAR's own port, never LLDAP's /health. A probe
+       pointed at the main container would report the sidecar healthy while
+       it is dead, because something else is answering. The sidecar's health
+       route deliberately does NOT call LLDAP: it answers for the process
+       that serves it, and letting an LLDAP hiccup restart this container
+       would add a second thing to fail on the auth path for no benefit. */}}
+{{- $_ := set $container "livenessProbe" (dict
+      "httpGet" (dict "path" "/healthz" "port" (int $a.port))
+      "periodSeconds" 20 "timeoutSeconds" 3 "failureThreshold" 3) }}
+{{- $_ := set $container "readinessProbe" (dict
+      "httpGet" (dict "path" "/healthz" "port" (int $a.port))
+      "periodSeconds" 15 "timeoutSeconds" 3 "failureThreshold" 3) }}
+
+{{- $_ := set $ctx.Values "extraContainers" (concat ($.Values.extraContainers | default list) (list $container)) }}
+
+{{- $_ := set $ctx.Values "volumes" (concat ($.Values.volumes | default list) (list (dict
+      "name" "avatars-src"
+      "configMap" (dict "name" (printf "%s-avatars" (include "common.fullname" $)))))) }}
+
+{{- /* Roll the pod when the program changes. The ConfigMap is mounted, so
+       kubelet would eventually update the file on disk - but the process
+       only reads it at start, so without this a code change lands in the
+       volume and the old program keeps running indefinitely. */}}
+{{- $annotations := deepCopy ($.Values.podAnnotations | default dict) }}
+{{- $_ := set $annotations "checksum/avatars" (.Files.Get "files/avatars.py" | sha256sum) }}
+{{- $_ := set $ctx.Values "podAnnotations" $annotations }}
+
+{{- end }}
+
+{{- include "common.deployment" $ctx }}

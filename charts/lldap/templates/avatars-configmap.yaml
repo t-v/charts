@@ -1,0 +1,24 @@
+{{- /*
+The avatar sidecar's program, mounted into a stock Python image.
+
+Hand-written rather than common.configmaps for the same reason matrix-arr's
+is: the program is a real .py FILE under files/, not a string pasted into
+values.yaml. A few hundred lines of inline string are not reviewable in a
+diff, get no syntax highlighting, and cannot be run locally. common.configmaps
+only takes literal `data`, so .Files.Get has to happen here.
+
+Rendered only when the sidecar is enabled - unlike the theme ConfigMap, which
+is always rendered because the initContainer always mounts it. Nothing mounts
+this one when avatars.enabled is false.
+*/}}
+{{- if .Values.avatars.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-avatars
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  avatars.py: |
+{{ .Files.Get "files/avatars.py" | indent 4 }}
+{{- end }}

@@ -1,8 +1,11 @@
 suite: lldap deployment
 templates:
   - templates/deployment.yaml
+  - templates/avatars-configmap.yaml
 tests:
   - it: renders a Deployment using the Recreate strategy
+    templates:
+      - templates/deployment.yaml
     asserts:
       - isKind:
           of: Deployment
@@ -11,6 +14,8 @@ tests:
           value: Recreate
 
   - it: resolves image from image.repository and image.tag
+    templates:
+      - templates/deployment.yaml
     set:
       image.tag: "latest@sha256:bb6e509b4a44e8e9985acfd95d83a85e252ed81879254d9751b9926e3ac26c62"
     asserts:
@@ -19,6 +24,8 @@ tests:
           value: ghcr.io/lldap/lldap:latest@sha256:bb6e509b4a44e8e9985acfd95d83a85e252ed81879254d9751b9926e3ac26c62
 
   - it: exposes both the http and ldap ports from services.main
+    templates:
+      - templates/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].ports[0].containerPort
@@ -28,12 +35,16 @@ tests:
           value: 3890
 
   - it: disables legacy service-link env vars, since a release named lldap collides with LLDAP_ config keys
+    templates:
+      - templates/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.enableServiceLinks
           value: false
 
   - it: probes /health, not the SPA catch-all route
+    templates:
+      - templates/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
@@ -43,7 +54,193 @@ tests:
           value: ["/app/lldap", "healthcheck"]
 
   - it: copies the front-end but skips theming when theme.enabled is false
+    templates:
+      - templates/deployment.yaml
     asserts:
       - notMatchRegex:
           path: spec.template.spec.initContainers[0].args[0]
           pattern: "theme-src"
+
+  - it: renders no avatar sidecar, volume or ConfigMap mount by default
+    templates:
+      - templates/deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: avatars-src
+            configMap:
+              name: RELEASE-NAME-lldap-avatars
+
+  - it: fails the render when avatars are enabled without a credential secret
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "avatars.enabled is true but avatars.existingSecret is empty - the sidecar needs a read-only LLDAP account, and there is no safe default for one"
+
+  - it: adds the avatar sidecar alongside lldap when enabled
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: avatars
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: mirror.gcr.io/library/python:3.13-alpine
+      - equal:
+          path: spec.template.spec.containers[1].command
+          value: ["python3", "-u", "/app/avatars.py"]
+
+  - it: declares no ports on the sidecar, so a named-port lookup cannot resolve to the wrong container
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[1].ports
+
+  - it: points the sidecar at lldap over pod-local loopback, never over the network
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: LLDAP_AVATARS_LLDAP_URL
+            value: http://127.0.0.1:17170
+
+  - it: follows services.main when lldap's http port moves, rather than restating it
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+      # Whole list, not an indexed `set` into one element - helm-unittest
+      # does not merge into list members the way `helm --set` does, so an
+      # indexed override silently leaves the original port in place and the
+      # test passes against the value it meant to change.
+      services.main.ports:
+        - name: http
+          port: 18170
+          targetPort: 18170
+          protocol: TCP
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: LLDAP_AVATARS_LLDAP_URL
+            value: http://127.0.0.1:18170
+
+  - it: takes the bind credential from a Secret and never from a literal
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: LLDAP_AVATARS_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: lldap-avatars
+                key: password
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: LLDAP_AVATARS_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: lldap-avatars
+                key: username
+
+  - it: probes the sidecar's own health route by port NUMBER, not lldap's /health by name
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[1].livenessProbe.httpGet.port
+          value: 17171
+      - equal:
+          path: spec.template.spec.containers[1].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: mounts the program read-only and rolls the pod when it changes
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: avatars-src
+            mountPath: /app
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: avatars-src
+            configMap:
+              name: RELEASE-NAME-lldap-avatars
+      - exists:
+          path: spec.template.metadata.annotations["checksum/avatars"]
+
+  - it: keeps the theme checksum annotation when avatars are enabled
+    templates:
+      - templates/deployment.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/theme"]
+
+  - it: renders the program ConfigMap only when avatars are enabled
+    templates:
+      - templates/avatars-configmap.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: carries the avatar program verbatim when enabled
+    templates:
+      - templates/avatars-configmap.yaml
+    set:
+      avatars.enabled: true
+      avatars.existingSecret: lldap-avatars
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-lldap-avatars
+      - matchRegex:
+          path: data["avatars.py"]
+          pattern: "LLDAP_AVATARS_USERNAME"

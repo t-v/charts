@@ -21,6 +21,86 @@ image:
   pullPolicy: IfNotPresent
   tag: ""
 
+# -- Images for containers that are NOT `image.repository`. Declared here so
+# the version is a tracked value rather than a literal buried in a template,
+# and so an image automation controller can maintain the digest.
+#
+# `avatars` runs the avatar sidecar below. A stock Python image: the program
+# is standard library only, so there is nothing to install and nothing to
+# build.
+extraImages:
+  avatars:
+    repository: mirror.gcr.io/library/python
+    tag: "3.13-alpine"
+
+# --- Avatars ---------------------------------------------------------------
+#
+# -- Serve each user's avatar as an image at a URL, so an OIDC `picture`
+# claim can point at it. Disabled by default.
+#
+# WHY THIS EXISTS. An OIDC relying party takes a user's avatar from the
+# `picture` claim, which is a URL. LLDAP stores the avatar as JPEG bytes in
+# the `jpegPhoto` LDAP attribute and serves it at no URL, so an identity
+# provider in front of LLDAP has nothing to map into that claim and LLDAP
+# avatars never show up in OIDC apps. Apps that bind to LDAP directly -
+# Nextcloud, Forgejo - read `jpegPhoto` themselves and need none of this.
+# See https://github.com/lldap/lldap/issues/1557.
+#
+# WHY A SIDECAR AND NOT A SEPARATE DEPLOYMENT. It reaches LLDAP over the
+# pod's own loopback, so the credential it holds never crosses the pod
+# network, and it cannot be running while LLDAP is not.
+#
+# WARNING: EVERY RESPONSE IT SERVES IS UNAUTHENTICATED, by necessity. A
+# browser rendering an app's user menu, and an app server resolving the
+# `picture` claim, both fetch the URL with no LLDAP session and no token, so
+# an authenticated route would 401 exactly the clients that need it. Accept
+# knowingly: anyone who can reach the port and guess a username sees that
+# user's avatar, and usernames are enumerable in practice. Nothing else is
+# exposed - no route returns an email, a display name, a group, or a list of
+# users, and a request for a user who does not exist is answered identically
+# to one for a user with no avatar.
+#
+# WARNING: `existingSecret` must name a Secret holding `username` and
+# `password` for a DEDICATED read-only LLDAP account (`lldap_strict_readonly`),
+# never the admin. This process reads one field of one user; a read-only
+# account cannot alter the directory even if the secret leaks.
+avatars:
+  # -- Run the avatar sidecar.
+  enabled: false
+  # -- Secret holding `username` and `password` for the read-only LLDAP
+  # account the sidecar binds as. Required when `avatars.enabled` is true.
+  existingSecret: ""
+  # -- Key in `existingSecret` holding the account name.
+  usernameKey: "username"
+  # -- Key in `existingSecret` holding the account password.
+  passwordKey: "password"
+  # -- Port the sidecar listens on. Exposed as the `avatars` service port.
+  port: 17171
+  # -- URL path prefix. A user's avatar is served at `<prefix>/<user id>`,
+  # with an optional and meaningless `.jpg` suffix for clients that decide
+  # how to treat a response by extension.
+  pathPrefix: "/avatar"
+  # -- Seconds an avatar is held in memory before being read from LLDAP
+  # again. A user list can ask for every avatar at once; 0 disables caching.
+  cacheTTL: 300
+  # -- Hard cap on cached avatars, to bound memory. Avatars run to several
+  # hundred KiB each.
+  cacheMaxEntries: 256
+  # -- `max-age` in the `Cache-Control` header on an avatar response.
+  cacheControlMaxAge: 300
+  # -- Seconds before a request to LLDAP's own API times out.
+  timeout: 10
+  # -- Log level: DEBUG, INFO, WARNING or ERROR.
+  logLevel: "INFO"
+  # -- Resources for the sidecar. It is a single-threaded standard library
+  # HTTP server holding a few cached JPEGs.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
 services:
   main:
     type: ClusterIP
@@ -41,6 +121,27 @@ services:
       - name: ldap
         port: 3890
         targetPort: 3890
+        protocol: TCP
+      # Avatars, served by the SIDECAR, not by LLDAP. Listed here anyway,
+      # and listed here rather than on a service of its own, for two
+      # reasons that pull the same way:
+      #
+      #   1. common.deployment renders a containerPort for every port of
+      #      every `services` entry onto the MAIN container, so a separate
+      #      service would not avoid that - it would only reorder the
+      #      ports, since services is a map and `avatars` sorts before
+      #      `main`.
+      #   2. The sidecar therefore declares NO ports of its own. Declaring
+      #      the port in both places makes the API server warn that a
+      #      named-port lookup resolves to containers[0] - the wrong
+      #      container. containerPort is informational; the Service targets
+      #      the port NUMBER and the kernel delivers to whichever process
+      #      holds the socket.
+      #
+      # Nothing answers on this port when `avatars.enabled` is false.
+      - name: avatars
+        port: 17171
+        targetPort: 17171
         protocol: TCP
 
 # -- Gateway API HTTPRoute configuration. Disabled by default - a consuming
