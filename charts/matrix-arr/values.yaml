@@ -272,8 +272,8 @@ appConfig:
   #
   # Placeholders are {dotted.path} into the raw webhook payload, plus the `_`
   # namespace the program derives (see files/matrix_arr.py: derive()).
-  # Optional |filters: bytes, duration, join, upper, lower, title, round1, int,
-  # first, count, raw.
+  # Optional |filters: bytes, mbps, weather, duration, join, upper, lower,
+  # title, round1, int, first, count, raw.
   #
   # `title` is hyperlinked to `titleUrl`, defaulting to {_.url} - the first
   # metadata link the program derived.
@@ -290,6 +290,21 @@ appConfig:
   # are NOT nothing - Sonarr sends customFormatScore=0 constantly and Discord
   # prints it, so dropping on falsiness would quietly disagree with the other
   # room.
+  #
+  # Two event keys are chosen by the program rather than sent by the app:
+  #
+  #   Upgrade  an *arr `Download` that carries isUpgrade=true
+  #   Failed   ANY payload carrying a non-empty `error`, whatever its type
+  #
+  # `Failed` exists for senders that report a failure in-band - the same
+  # object as a success, with the measurements null and `error` set. Without
+  # it such a payload renders through the success template, every measurement
+  # field drops as empty, and the message arrives as a bare heading with no
+  # reason in it. Define `Failed` for any route whose sender does that.
+  #
+  # `Unknown` is the key for a payload with no event type at all, which is
+  # what a generic (non-*arr) webhook sender posts. Define it to give such a
+  # sender a template rather than having its messages dropped as untemplated.
   #
   # Literal text here is raw HTML by design (<code>, <em>), but substituted
   # VALUES are HTML-escaped unless passed through |raw. Only derived values

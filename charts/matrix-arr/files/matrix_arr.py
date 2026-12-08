@@ -267,8 +267,60 @@ def human_duration(seconds):
     return f"{minutes}m"
 
 
+def human_mbps(value):
+    """Bytes per second -> Mbps, the unit a speedtest is quoted in.
+
+    Speedtest-Tracker's `download` and `upload` are the Ookla CLI's
+    `bandwidth`, which is BYTES per second despite the name - hence the 8.
+    Printed raw, a gigabit line reads '117000000', which is both unreadable
+    and off by a factor of eight from the number on the ISP's invoice.
+
+    Decimal mega, not 1024-based, unlike human_bytes above: line rates are
+    sold and measured in decimal (a '100 Mbps' line is 100,000,000 bits),
+    while file sizes are conventionally binary. Using the binary divisor
+    here would under-report every result by 4.8% against speedtest.net's
+    own figure for the same run.
+    """
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num < 0:
+        return None
+    return f"{num * 8 / 1_000_000:.1f} Mbps"
+
+
+# WMO interpretation codes, as sent by the weather providers. Grouped rather
+# than enumerated: the distinction between 'slight' and 'moderate' drizzle is
+# not worth a line in a notification, and the full table is 28 entries.
+_WMO = [
+    ((0,), "Clear"),
+    ((1, 2, 3), "Cloudy"),
+    ((45, 48), "Fog"),
+    ((51, 53, 55, 56, 57), "Drizzle"),
+    ((61, 63, 65, 66, 67), "Rain"),
+    ((71, 73, 75, 77), "Snow"),
+    ((80, 81, 82), "Showers"),
+    ((85, 86), "Snow showers"),
+    ((95, 96, 99), "Thunderstorm"),
+]
+
+
+def weather_code(value):
+    try:
+        code = int(float(value))
+    except (TypeError, ValueError):
+        return None
+    for codes, label in _WMO:
+        if code in codes:
+            return label
+    return None
+
+
 FILTERS = {
     "bytes": human_bytes,
+    "mbps": human_mbps,
+    "weather": weather_code,
     "duration": human_duration,
     "join": lambda v: ", ".join(str(x) for x in v) if isinstance(v, list) else v,
     "upper": lambda v: str(v).upper(),
@@ -647,8 +699,18 @@ def event_key(payload, derived):
     'Download' is the *arr word for an import, and the same event type carries
     both a first import and a quality upgrade. Those deserve different
     headings, so an isUpgrade=true Download is looked up as 'Upgrade' first.
+
+    A payload carrying `error` is looked up as 'Failed' first, whatever its
+    event type. Senders that report a failure in-band rather than as their own
+    event type - Speedtest-Tracker posts the same result object either way,
+    with the measurements null and `error` set - would otherwise render
+    through the success template, where every measurement field drops as
+    empty and the message arrives as a bare heading with no reason in it.
+    That is the one notification most worth reading.
     """
     base = event_type(payload) or "Unknown"
+    if payload.get("error"):
+        return ["Failed", base]
     if base == "Download" and derived.get("upgrade"):
         return ["Upgrade", base]
     return [base]
