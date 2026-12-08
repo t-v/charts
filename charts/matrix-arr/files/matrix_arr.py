@@ -287,7 +287,14 @@ def human_mbps(value):
         return None
     if num < 0:
         return None
-    return f"{num * 8 / 1_000_000:.1f} Mbps"
+    # U+00A0, not a plain space: the number and its unit must not be split
+    # across a line break. In a narrow client "58.3 Mbps" wraps to "58.3" /
+    # "Mbps", orphaning the unit onto the next line away from its value, and
+    # a row of five such fields breaks in five places. A literal non-breaking
+    # character survives render_optional's HTML escaping (html.escape leaves
+    # U+00A0 alone), and html_to_text already folds it back to a plain space
+    # for the plaintext fallback.
+    return f"{num * 8 / 1_000_000:.1f}\u00a0Mbps"
 
 
 # WMO interpretation codes, as sent by the weather providers. Grouped rather
