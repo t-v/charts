@@ -39,6 +39,56 @@ tests:
               medium: Memory
               sizeLimit: 512Mi
 
+  - it: runs a tmp reaper sidecar on the tmp volume by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: tmp-reaper
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: mirror.gcr.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: tmp
+            mountPath: /tmp
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.runAsUser
+          value: 1000
+      - matchRegex:
+          path: spec.template.spec.containers[1].command[2]
+          pattern: '-name ''invisible_\*'' -o -name ''invpw-\*'' \\\) -mmin \+15 -exec rm -rf '
+
+  - it: reaper honours age, interval and pattern overrides
+    set:
+      tmpReaper.maxAgeMinutes: 30
+      tmpReaper.intervalSeconds: 60
+      tmpReaper.patterns: ["foo_*"]
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[1].command[2]
+          pattern: '\\\( -name ''foo_\*'' \\\) -mmin \+30 '
+      - matchRegex:
+          path: spec.template.spec.containers[1].command[2]
+          pattern: "sleep 60"
+
+  - it: reaper resolves its image from extraImages.tmpReaper
+    set:
+      extraImages.tmpReaper.repository: example.com/busybox
+      extraImages.tmpReaper.tag: "1.38"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: example.com/busybox:1.38
+
+  - it: renders no reaper when disabled
+    set:
+      tmpReaper.enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
   - it: mounts the cache volume when persistence is enabled
     set:
       persistence:

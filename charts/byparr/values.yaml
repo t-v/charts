@@ -151,6 +151,53 @@ volumes:
       medium: Memory
       sizeLimit: 512Mi
 
+# -- Sidecar that deletes browser profiles Byparr left behind in `/tmp`.
+#
+# WARNING: The "deletes it on close" above does not hold when a session dies
+# mid-solve. Byparr 3.1.1 then leaves its `invisible_profile_*`,
+# `invisible_tmp_*` and `invpw-*` directories behind (upstream
+# ThePhaseless/Byparr#462). Measured in a real deployment: 50 orphaned
+# profiles over three days filled the 512Mi tmpfs, every solve failed with
+# `OSError: [Errno 28] No space left on device`, and Prowlarr reported the
+# Cloudflare-protected indexers as unavailable.
+#
+# A liveness restart does NOT fix this. An emptyDir lives as long as the
+# POD, not the container, so the restarted container comes back to the same
+# full `/tmp`. Only deleting the pod, or this reaper, clears it.
+#
+# A solve takes at most about a minute, so anything older than
+# `maxAgeMinutes` is orphaned. Directories are matched by name at the top
+# level of `mountPath` only.
+tmpReaper:
+  enabled: true
+  # -- Seconds between sweeps.
+  intervalSeconds: 300
+  # -- Minimum age, by mtime, before a matching directory is removed.
+  maxAgeMinutes: 15
+  # -- Must match the name of the `/tmp` volume in `volumes` above.
+  volumeName: tmp
+  mountPath: /tmp
+  # -- Top-level directory names to reap, as `find -name` globs.
+  patterns:
+    - "invisible_*"
+    - "invpw-*"
+  # -- Same uid/gid as the Byparr image. The profiles are created mode
+  # 0700, so any other user cannot delete them.
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 5m
+      memory: 8Mi
+    limits:
+      memory: 32Mi
+
 # -- Browser engine cache (downloaded binaries, ~700MB). Disabled by
 # default - a consuming GitOps repo should promote this to real
 # persistent storage through its own values override so the cache

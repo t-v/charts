@@ -1,1 +1,42 @@
-{{- include "common.deployment" . }}
+{{- /*
+The tmp reaper sidecar is assembled HERE rather than in values.yaml for the
+same reason as lldap's avatar sidecar: values.yaml cannot carry the
+`{{- if .Values.tmpReaper.enabled }}` guard the container needs. Build it,
+set it on a copied context, then delegate to common.deployment.
+
+WARNING: deepCopy before set. `set` mutates in place, and .Values is shared across
+every template in the render.
+*/ -}}
+{{- $ctx := deepCopy . }}
+
+{{- if .Values.tmpReaper.enabled }}
+{{- $r := .Values.tmpReaper }}
+
+{{- /* Every pattern becomes one `-name` test, joined with -o, so the
+       reaper can only ever touch top-level entries the browser engine
+       created. Anything else in /tmp (lock files, the Mesa runtime dir)
+       is left alone. */}}
+{{- $names := list }}
+{{- range $r.patterns }}
+{{- $names = append $names (printf "-name %s" (squote .)) }}
+{{- end }}
+
+{{- $script := printf `while true; do
+  find %s -mindepth 1 -maxdepth 1 -type d \( %s \) -mmin +%d -exec rm -rf {} + 2>/dev/null
+  sleep %d
+done` $r.mountPath (join " -o " $names) (int $r.maxAgeMinutes) (int $r.intervalSeconds) }}
+
+{{- $container := dict
+      "name" "tmp-reaper"
+      "image" (include "common.imageRef" (dict "ctx" $ "key" "tmpReaper" "defaultRepository" "mirror.gcr.io/library/busybox" "defaultTag" "1.37" "defaultDigest" "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"))
+      "imagePullPolicy" "IfNotPresent"
+      "command" (list "sh" "-c" $script)
+      "securityContext" $r.securityContext
+      "resources" $r.resources
+      "volumeMounts" (list (dict "name" $r.volumeName "mountPath" $r.mountPath))
+}}
+
+{{- $_ := set $ctx.Values "extraContainers" (concat ($.Values.extraContainers | default list) (list $container)) }}
+{{- end }}
+
+{{- include "common.deployment" $ctx }}
