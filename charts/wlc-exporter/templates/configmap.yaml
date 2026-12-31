@@ -1,0 +1,17 @@
+{{/*
+  Hand-written rather than common.configmaps, for the same two reasons as
+  matrix-arr: the program is a real file under files/ (common.configmaps
+  only takes literal data), and the config is rendered to JSON because the
+  stock python image has no YAML parser.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.fullname" . }}-app
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+data:
+  config.json: |
+{{ .Values.appConfig | toPrettyJson | indent 4 }}
+  wlc_exporter.py: |
+{{ .Files.Get "files/wlc_exporter.py" | indent 4 }}

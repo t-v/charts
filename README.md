@@ -62,6 +62,7 @@ independently and pushed as an OCI artifact to `oci://ghcr.io/t-v/charts/<name>`
 | [synapse](charts/synapse) | Synapse - the Matrix homeserver |
 | [themerr](charts/themerr) | Theme song and trailer manager for Plex and Jellyfin using ThemerrDB |
 | [tracearr](charts/tracearr) | Real-time monitoring for Plex, Jellyfin and Emby - active streams, playback history and per-user watch stats |
+| [wlc-exporter](charts/wlc-exporter) | Prometheus metrics for a Cisco Catalyst 9800 Embedded Wireless Controller, read over RESTCONF |
 | [common](charts/common) | Shared library chart (not directly installable) used by every chart above |
 
 Each chart's own README (linked above) documents its values and defaults.

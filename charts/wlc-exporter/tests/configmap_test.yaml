@@ -1,0 +1,21 @@
+suite: wlc-exporter configmap
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: renders appConfig as JSON
+    set:
+      appConfig.controller.url: https://10.0.0.1
+      appConfig.expectedAps: ["AP00"]
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"url": "https://10.0.0.1"'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"AP00"'
+
+  - it: ships the program
+    asserts:
+      - matchRegex:
+          path: data["wlc_exporter.py"]
+          pattern: 'def main\(\)'

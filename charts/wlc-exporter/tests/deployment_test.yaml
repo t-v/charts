@@ -1,0 +1,62 @@
+suite: wlc-exporter deployment
+templates:
+  - templates/deployment.yaml
+  - templates/servicemonitor.yaml
+tests:
+  - it: renders a Deployment using the Recreate strategy
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+
+  - it: runs wlc_exporter.py with python3 -u
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: ["python3", "-u", "/app/wlc_exporter.py"]
+
+  - it: takes credentials from envFrom
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      envFrom:
+        - secretRef:
+            name: wlc-credentials
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: wlc-credentials
+
+  - it: probes /healthz
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: renders a ServiceMonitor on /metrics
+    documentSelector:
+      path: kind
+      value: ServiceMonitor
+    asserts:
+      - isKind:
+          of: ServiceMonitor
+      - equal:
+          path: spec.endpoints[0].path
+          value: /metrics

@@ -1,0 +1,159 @@
+# yaml-language-server: $schema=values.schema.json
+#
+# A stock python image running first-party code from files/wlc_exporter.py
+# via a ConfigMap, the same shape as matrix-arr. The program must stay
+# STDLIB-ONLY: there is no pip install step and there must not be one.
+image:
+  repository: mirror.gcr.io/library/python
+  pullPolicy: IfNotPresent
+  tag: "3.13-alpine"
+
+command:
+  - python3
+  # -u so a crash traceback is not lost in a pipe buffer.
+  - "-u"
+  - /app/wlc_exporter.py
+args:
+  - --config=/app/config.json
+
+# -- One poller per controller. Two replicas would double the load on the
+# AP that hosts the controller for no gain.
+strategyType: Recreate
+
+autoscaling:
+  enabled: false
+
+serviceAccount:
+  create: true
+  automount: false
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      - name: http
+        port: 9877
+        protocol: TCP
+
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Scrape /metrics. The exporter serves from a cache filled by its own
+# poll loop, so the scrape interval does not drive load on the controller;
+# appConfig.pollIntervalSeconds does.
+serviceMonitors:
+  main:
+    enabled: true
+    path: /metrics
+    interval: 60s
+
+# -- WLC_USERNAME and WLC_PASSWORD come from a Secret the consuming repo
+# provides. Set envFrom to reference it.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+env:
+  - name: TZ
+    value: "UTC"
+  # Read-only ConfigMap mount and read-only root filesystem: no __pycache__.
+  - name: PYTHONDONTWRITEBYTECODE
+    value: "1"
+  - name: LOG_LEVEL
+    value: "info"
+
+# -- Secret holding WLC_USERNAME and WLC_PASSWORD. On IOS XE, RESTCONF only
+# accepts privilege-15 users, so use a dedicated account for this.
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+envFrom: []
+
+volumeMounts:
+  - name: app
+    mountPath: /app
+    readOnly: true
+volumes:
+  - name: app
+    configMap:
+      name: wlc-exporter-app
+
+# -- Rolls the pod when the config or the program changes.
+# @default -- see values.yaml
+podAnnotations:
+  checksum/config: '{{ toYaml .Values.appConfig | sha256sum }}'
+  checksum/code: '{{ .Files.Get "files/wlc_exporter.py" | sha256sum }}'
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- /healthz answers as long as the HTTP server runs. Controller
+# reachability is reported as the wlc_up metric instead, so an unreachable
+# controller does not restart the pod in a loop.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 5
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 5
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+# -- Rendered to /app/config.json.
+# @default -- see values.yaml
+# @schema
+# additionalProperties: true
+# @schema
+appConfig:
+  controller:
+    # The controller's management address (`show ip interface brief` on the
+    # EWC), not an AP's own address.
+    url: https://192.0.2.10
+    # The EWC serves a self-signed certificate.
+    verifyTls: false
+    timeoutSeconds: 20
+  # The controller runs on an access point that also serves clients. A full
+  # poll is six filtered requests of under 3KB each.
+  pollIntervalSeconds: 60
+  # APs that must be present. A listed AP that is not joined is exported as
+  # wlc_ap_up 0, including right after a pod restart. APs seen at runtime
+  # are added automatically.
+  # @schema
+  # items:
+  #   type: string
+  # @schema
+  expectedAps: []
+  http:
+    address: 0.0.0.0
+    port: 9877

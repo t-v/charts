@@ -1,0 +1,56 @@
+apiVersion: v2
+name: wlc-exporter
+description: |
+  wlc-exporter - Prometheus metrics for a Cisco Catalyst 9800 Embedded
+  Wireless Controller (EWC), read over RESTCONF.
+
+  The EWC's SNMP agent only answers the system and interface MIBs, and it
+  rejects gRPC dial-out telemetry, so neither snmp_exporter nor a
+  Telegraf MDT listener can see access points, radios or clients. What it
+  does serve is the IOS XE wireless YANG operational models. This program
+  polls them over RESTCONF (HTTPS + JSON) on a fixed interval and serves
+  the result as Prometheus metrics: AP join state, radio channel, power
+  and utilisation, retry and error counters, and client counts.
+
+  The program is first-party code in files/wlc_exporter.py, delivered by
+  ConfigMap and run on a stock python image. It is STDLIB-ONLY, so no
+  image build and no runtime pip install.
+
+# Owned by the release pipeline (.github/workflows/release.yml) after the
+# first release - never bump this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, set by the consuming GitOps repo, is what actually runs - this
+# is only a fallback for `helm show chart` / Artifact Hub.
+appVersion: "latest"
+
+type: application
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - cisco
+  - wireless
+  - wlc
+  - ewc
+  - prometheus
+  - exporter
+  - restconf
+
+home: https://github.com/t-v/charts
+sources:
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+annotations:
+  artifacthub.io/category: monitoring-logging
+  artifacthub.io/license: MIT
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"
