@@ -4,20 +4,15 @@
 #
 # Scheduled Ookla speedtests, stored and charted. This is
 # henrywhitaker3/Speedtest-Tracker v2 - a Go rewrite, and a DIFFERENT
-# application from alexjustesen/speedtest-tracker (the PHP/Laravel one the
-# `speedtest-tracker` chart in this repo deploys). They share a name and a
-# purpose and nothing else: different schema, different API, different
-# config. Neither can read the other's database.
+# application from alexjustesen/speedtest-tracker (the PHP/Laravel one,
+# whose chart was removed from this repo once this one replaced it). They
+# share a name and a purpose and nothing else: different schema, different
+# API, different config. Neither can read the other's database.
 #
-# ⚠️ WHY THIS CHART EXISTS SEPARATELY rather than as values on the other
-# one: the two images have nothing in common to parameterise. This one is a
-# distroless scratch image holding a single static Go binary with no shell,
-# entrypoint `/speedtest-tracker`, serving on 8080; the other is a
-# LinuxServer PHP-FPM + nginx stack on 80 with an s6 init, a PostSync
-# bootstrap hook seeding its admin password, and an `ACCEPT_EULA` handled in
-# its own layer. A chart covering both would be two charts in a trenchcoat.
+# This image is a distroless scratch image holding a single static Go binary
+# with no shell, entrypoint `/speedtest-tracker`, serving on 8080.
 #
-# THE REASON TO PREFER THIS ONE: it speaks OIDC natively
+# WHY IT REPLACED THE PHP APP: it speaks OIDC natively
 # (`auth.*` below), so it can sit behind Authelia with a SINGLE sign-in. The
 # PHP app has no SSO of any kind - no Socialite provider, no OIDC config key
 # - so it can only be gated with a gateway ExtAuthz policy in front of its
