@@ -23,7 +23,6 @@ independently and pushed as an OCI artifact to `oci://ghcr.io/t-v/charts/<name>`
 | [element](charts/element) | Element Web - a Matrix chat client, served as a static bundle by nginx |
 | [fetcharr](charts/fetcharr) | Periodically forces Radarr/Sonarr/Lidarr/Readarr to search for missing or below-cutoff media |
 | [fileflows](charts/fileflows) | Rule-based media processing and transcoding, with a shipped health-check-and-remux flow |
-| [flaresolverr](charts/flaresolverr) | A proxy server that bypasses Cloudflare and DDoS-Guard protection, using a headless browser |
 | [floppy](charts/floppy) | Self-hosted media tracker and diary (Trakt / Letterboxd / TV Time alternative) |
 | [garage](charts/garage) | S3-compatible distributed object storage, tailored for self-hosting |
 | [gokapi](charts/gokapi) | Self-hosted file sharing with expiring download links |
@@ -56,7 +55,6 @@ independently and pushed as an OCI artifact to `oci://ghcr.io/t-v/charts/<name>`
 | [rensaio](charts/rensaio) | Manga series manager and downloader using Mihon/Tachiyomi extensions, with native OIDC |
 | [rflood](charts/rflood) | rTorrent with the Flood web UI |
 | [sonarr](charts/sonarr) | TV collection manager for Usenet and BitTorrent users |
-| [speedtest-tracker](charts/speedtest-tracker) | Self-hosted internet speed test monitoring, scheduled runs via the Ookla Speedtest CLI |
 | [stickerpicker](charts/stickerpicker) | Static Matrix sticker picker widget, loaded by Element as an unauthenticated iframe |
 | [suwayomi](charts/suwayomi) | Manga reader server running Mihon/Tachiyomi extensions |
 | [synapse](charts/synapse) | Synapse - the Matrix homeserver |
