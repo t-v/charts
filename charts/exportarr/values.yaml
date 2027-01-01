@@ -1,0 +1,175 @@
+# yaml-language-server: $schema=values.schema.json
+# Default values for exportarr.
+# This is a YAML-formatted file.
+#
+# ONE release exports ONE app. exportarr takes the app as a subcommand
+# (`exportarr sonarr`) and talks to a single URL, so a cluster running
+# Sonarr, Radarr and Prowlarr installs this chart three times - normally
+# into each app's own namespace, where it can read the app's existing API
+# key Secret instead of needing a copy of it.
+#
+# Deliberately a separate Deployment rather than a sidecar in the app's pod:
+# updating the exporter never restarts the app, and the exporter keeps
+# answering (with an error) while the app itself is down, which is exactly
+# when its metrics matter.
+
+# -- The exportarr image. See
+# https://github.com/onedr0p/exportarr/pkgs/container/exportarr.
+#
+# WARNING: v3 is a BREAKING release: it drops the `APIKEY` alias, config.xml
+# parsing and basic auth, and turns the per-item metrics that v2 gated
+# behind `ENABLE_ADDITIONAL_METRICS` on by default. Nothing this chart sets
+# itself depends on a v2-only behaviour - it only uses `URL`, `API_KEY` and
+# `PORT`, which both majors read.
+image:
+  repository: ghcr.io/onedr0p/exportarr
+  pullPolicy: IfNotPresent
+  tag: ""
+
+# @schema
+# enum: [sonarr, radarr, lidarr, prowlarr, bazarr, readarr, sabnzbd]
+# @schema
+# -- Which app this release exports - passed to exportarr as its subcommand.
+# `readarr` only exists in exportarr v2; v3 removed it.
+app: sonarr
+
+# -- Full URL of the app, reachable from this pod. Empty derives
+# `http://<app>:<the app's default port>`, i.e. a Service named after the app
+# in this release's own namespace.
+#
+# Use an in-cluster Service, not a public hostname: the scrape should not
+# depend on the gateway, and an auth proxy in front of the public route
+# would answer with a login page.
+#
+# This also becomes the `url` label on every metric exportarr emits.
+url: ""
+
+apiKey:
+  # -- Name of an existing Secret holding the app's API key. Empty derives
+  # `<app>-api-key`. Point it at the Secret the app itself reads its key
+  # from, so there is one copy of the key rather than one per consumer.
+  existingSecret: ""
+  # -- Key inside `existingSecret`. For a *arr app whose key is declared
+  # through its own env var this is that variable's name, e.g.
+  # `SONARR__AUTH__APIKEY`.
+  key: "API_KEY"
+
+# @schema
+# items:
+#   type: object
+#   additionalProperties: true
+# @schema
+# -- Extra environment variables, appended to the ones this chart derives
+# from the values above. This is where exportarr's own tuning goes:
+#
+#   v2: `ENABLE_ADDITIONAL_METRICS`, `ENABLE_UNKNOWN_QUEUE_ITEMS`,
+#       `PROWLARR__BACKFILL`, `PROWLARR__BACKFILL_SINCE_DATE`
+#   v3: `DISABLE_QUALITY_METRICS`, `DISABLE_EPISODE_METRICS`,
+#       `DISABLE_ALBUM_METRICS`, `DISABLE_HISTORY_METRICS`,
+#       `DISABLE_WANTED_METRICS`, `REQUEST_TIMEOUT`, `LOG_FORMAT`
+#
+# Each major ignores the other's variables, so a values file can carry both
+# across an upgrade.
+extraEnv: []
+
+# Single replica. A second one would double every request exportarr makes
+# against the app, and Prometheus would scrape both.
+replicaCount: 1
+
+services:
+  main:
+    type: ClusterIP
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    ports:
+      # exportarr's own default. The listen port is derived from this entry,
+      # so it cannot disagree with the Service.
+      - name: metrics
+        port: 9707
+        protocol: TCP
+
+# -- Prometheus Operator ServiceMonitor. ON by default - scraping is the
+# only thing this chart is for.
+#
+# exportarr queries the app on every scrape rather than on a timer of its
+# own, so `interval` is also how often the app gets hit. Size it against
+# the scrape duration: Sonarr with ~400 series answers in ~2s plain, and in
+# ~26s with v2's `ENABLE_ADDITIONAL_METRICS` (two API calls per series, one
+# after another). `scrapeTimeout` must cover the worst scrape, and
+# `interval` must be at least that.
+serviceMonitors:
+  main:
+    enabled: true
+    path: /metrics
+    interval: 60s
+    scrapeTimeout: 30s
+
+# -- No ingress. Nothing but Prometheus has a reason to reach this, and it
+# does so over cluster DNS.
+ingress:
+  enabled: false
+  hosts: []
+
+# -- Kubernetes injects `<SERVICE>_PORT`-style variables for every Service in
+# the namespace. exportarr v2 loads its whole environment as config, so in
+# an app's namespace those would all be parsed as settings. Harmless today,
+# and off so it stays that way.
+enableServiceLinks: false
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: metrics
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: metrics
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+serviceAccount:
+  create: true
+  automount: false
+
+# The image is a static binary on distroless (v2) or scratch (v3), both
+# running as 65532.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- Memory follows the largest API payload exportarr decodes - Radarr's
+# movie list, or Bazarr's episode walk. Deliberately NO cpu limit: a
+# throttled exporter turns into slow scrapes and timeouts, not savings.
+#
+# `GOMEMLIMIT` is set from the memory limit below, so the Go GC tightens
+# before the kernel OOM-kills the container.
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podLabels: {}

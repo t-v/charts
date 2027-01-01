@@ -1,0 +1,111 @@
+suite: exportarr deployment
+templates:
+  - templates/deployment.yaml
+set:
+  app: sonarr
+  url: http://sonarr.sonarr.svc.cluster.local:8989
+  apiKey.existingSecret: sonarr-api-key
+  apiKey.key: SONARR__AUTH__APIKEY
+tests:
+  - it: passes the app as exportarr's subcommand
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [sonarr]
+
+  - it: resolves image from image.repository, image.tag and image.digest
+    set:
+      image.tag: latest
+      image.digest: sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/onedr0p/exportarr:latest@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520
+
+  - it: reads the API key from the app's own Secret, never a literal
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: sonarr-api-key
+                key: SONARR__AUTH__APIKEY
+
+  - it: listens on the same port the Service exposes
+    set:
+      services.main.ports:
+        - name: metrics
+          port: 9708
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORT
+            value: "9708"
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9708
+
+  - it: appends extraEnv after the derived variables
+    set:
+      extraEnv:
+        - name: ENABLE_ADDITIONAL_METRICS
+          value: "true"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ENABLE_ADDITIONAL_METRICS
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: URL
+            value: http://sonarr.sonarr.svc.cluster.local:8989
+
+  - it: derives GOMEMLIMIT from the memory limit
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            valueFrom:
+              resourceFieldRef:
+                resource: limits.memory
+
+  - it: omits GOMEMLIMIT when there is no memory limit to derive it from
+    set:
+      resources.limits.memory: ""
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            valueFrom:
+              resourceFieldRef:
+                resource: limits.memory
+
+  - it: turns off service links so the namespace's Services do not leak into its config
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: derives the url and the Secret name from the app when both are unset
+    set:
+      app: radarr
+      url: ""
+      apiKey.existingSecret: ""
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: URL
+            value: http://radarr:7878
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: radarr-api-key

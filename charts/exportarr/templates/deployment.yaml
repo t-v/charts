@@ -1,0 +1,41 @@
+{{- /*
+Builds exportarr's environment from the typed values, then hands off to
+common.deployment - the same pattern as the speedtest chart, and for the same
+reason: Helm REPLACES arrays rather than merging them, so deriving these here
+keeps a consumer's override surface to `extraEnv`.
+
+The API key is only ever a secretKeyRef. There is no value to put a literal
+key in, so one cannot end up in a values file or a HelmRelease by accident.
+*/ -}}
+{{- /* Each app's own default port, for deriving `url` when it is unset. */ -}}
+{{- $ports := dict "sonarr" 8989 "radarr" 7878 "lidarr" 8686 "prowlarr" 9696 "bazarr" 6767 "readarr" 8787 "sabnzbd" 8080 -}}
+{{- if not (hasKey $ports (toString .Values.app)) }}
+{{- fail (printf "app must be one of %s, got %q" (keys $ports | sortAlpha | join ", ") .Values.app) }}
+{{- end }}
+{{- define "exportarr.env" -}}
+{{- $ports := dict "sonarr" 8989 "radarr" 7878 "lidarr" 8686 "prowlarr" 9696 "bazarr" 6767 "readarr" 8787 "sabnzbd" 8080 -}}
+- name: PORT
+  value: {{ (first .Values.services.main.ports).port | quote }}
+- name: URL
+  value: {{ .Values.url | default (printf "http://%s:%v" .Values.app (get $ports .Values.app)) | quote }}
+- name: API_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.apiKey.existingSecret | default (printf "%s-api-key" .Values.app) }}
+      key: {{ required "apiKey.key is required" .Values.apiKey.key }}
+{{- /* Lets the Go GC work against the container's real ceiling instead of
+       only reacting to the host's. Only emitted when a limit exists -
+       resourceFieldRef on an unset limit resolves to the node's allocatable
+       memory, which is no limit at all. */}}
+{{- if ((.Values.resources).limits).memory }}
+- name: GOMEMLIMIT
+  valueFrom:
+    resourceFieldRef:
+      resource: limits.memory
+{{- end }}
+{{- end -}}
+{{- $ctx := deepCopy . }}
+{{- $env := include "exportarr.env" . | fromYamlArray }}
+{{- $_ := set $ctx.Values "env" (concat $env ($ctx.Values.env | default list)) }}
+{{- $_ := set $ctx.Values "args" (list .Values.app) }}
+{{- include "common.deployment" $ctx }}

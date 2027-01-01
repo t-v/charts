@@ -1,0 +1,49 @@
+# Every field here follows https://helm.sh/docs/topics/charts/#the-chartyaml-file
+apiVersion: v2
+name: exportarr
+description: Prometheus exporter for one Sonarr, Radarr, Lidarr, Prowlarr, Bazarr or SABnzbd instance
+type: application
+
+# Owned by the release pipeline (.github/workflows/release.yml) - never bump
+# this by hand. See scripts/bump-versions.sh.
+version: 0.1.0
+
+# image.tag, set by the consuming GitOps repo and maintained there by Flux
+# image automation, is the version actually running - this is only a fallback for `helm show chart` / Artifact Hub,
+# since Chart.yaml requires appVersion to be a literal, not a template
+# expression.
+appVersion: "latest"
+
+kubeVersion: ">=1.23.0-0"
+
+keywords:
+  - exportarr
+  - prometheus
+  - exporter
+  - sonarr
+  - radarr
+  - lidarr
+  - prowlarr
+  - bazarr
+  - arr
+
+home: https://github.com/onedr0p/exportarr
+sources:
+  - https://github.com/onedr0p/exportarr
+  - https://github.com/t-v/charts
+
+maintainers:
+  - name: t-v
+    url: https://github.com/t-v
+
+# No icon: upstream ships no logo asset of its own.
+
+annotations:
+  artifacthub.io/category: monitoring-logging
+  artifacthub.io/license: MIT
+
+# A RANGE, not a pin - see .ci/test-charts/common-test/Chart.yaml for why.
+dependencies:
+  - name: common
+    version: ">=0.1.0"
+    repository: "oci://ghcr.io/t-v/charts"

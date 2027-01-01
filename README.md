@@ -21,6 +21,7 @@ independently and pushed as an OCI artifact to `oci://ghcr.io/t-v/charts/<name>`
 | [ddns-updater](charts/ddns-updater) | Dynamic DNS updater for many providers in one pod, with a status web UI |
 | [deluge](charts/deluge) | Lightweight BitTorrent client with a web UI, daemon/client model |
 | [element](charts/element) | Element Web - a Matrix chat client, served as a static bundle by nginx |
+| [exportarr](charts/exportarr) | Prometheus exporter for one Sonarr, Radarr, Lidarr, Prowlarr, Bazarr or SABnzbd instance |
 | [fetcharr](charts/fetcharr) | Periodically forces Radarr/Sonarr/Lidarr/Readarr to search for missing or below-cutoff media |
 | [fileflows](charts/fileflows) | Rule-based media processing and transcoding, with a shipped health-check-and-remux flow |
 | [floppy](charts/floppy) | Self-hosted media tracker and diary (Trakt / Letterboxd / TV Time alternative) |

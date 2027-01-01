@@ -1,0 +1,642 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "additionalAnnotations": {
+      "description": "Extra annotations merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalAnnotations",
+      "type": "object"
+    },
+    "additionalLabels": {
+      "description": "Extra labels merged onto every object this chart renders.",
+      "required": [],
+      "title": "additionalLabels",
+      "type": "object"
+    },
+    "affinity": {
+      "required": [],
+      "title": "affinity",
+      "type": "object"
+    },
+    "affinityWorkerWeight": {
+      "default": 20,
+      "description": "How strongly to prefer workers over the control plane, 0-100. LOWER\nmeans the control plane gets MORE work - the opposite of the intuitive\nreading. See `common.affinity` in `_helpers.tpl` for the full reasoning and\nthe incident that set the default.",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "affinityWorkerWeight",
+      "type": "integer"
+    },
+    "apiKey": {
+      "properties": {
+        "existingSecret": {
+          "default": "",
+          "description": "Name of an existing Secret holding the app's API key. Empty derives\n`\u003capp\u003e-api-key`. Point it at the Secret the app itself reads its key\nfrom, so there is one copy of the key rather than one per consumer.",
+          "title": "existingSecret",
+          "type": "string"
+        },
+        "key": {
+          "default": "API_KEY",
+          "description": "Key inside `existingSecret`. For a *arr app whose key is declared\nthrough its own env var this is that variable's name, e.g.\n`SONARR__AUTH__APIKEY`.",
+          "title": "key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "existingSecret",
+        "key"
+      ],
+      "title": "apiKey",
+      "type": "object"
+    },
+    "app": {
+      "default": "sonarr",
+      "description": "Which app this release exports - passed to exportarr as its subcommand.\n`readarr` only exists in exportarr v2; v3 removed it.",
+      "enum": [
+        "sonarr",
+        "radarr",
+        "lidarr",
+        "prowlarr",
+        "bazarr",
+        "readarr",
+        "sabnzbd"
+      ],
+      "required": [],
+      "title": "app"
+    },
+    "autoscaling": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "autoscaling",
+      "type": "object"
+    },
+    "containerName": {
+      "default": "",
+      "description": "Name override for the primary container, for charts rendering more than\none container shape. Defaults to the chart name.",
+      "title": "containerName",
+      "type": "string"
+    },
+    "enableServiceLinks": {
+      "default": false,
+      "description": "Kubernetes injects `\u003cSERVICE\u003e_PORT`-style variables for every Service in\nthe namespace. exportarr v2 loads its whole environment as config, so in\nan app's namespace those would all be parsed as settings. Harmless today,\nand off so it stays that way.",
+      "title": "enableServiceLinks",
+      "type": "boolean"
+    },
+    "env": {
+      "description": "Environment variables for the primary container, in the usual\n`{name, value}` / `{name, valueFrom}` Kubernetes shape.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "env"
+    },
+    "extraContainers": {
+      "description": "Additional sidecar containers, rendered through `tpl` so they can\nreference `.Values` (e.g. `common.imageRef`).",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraContainers"
+    },
+    "extraEnv": {
+      "description": "Extra environment variables, appended to the ones this chart derives\nfrom the values above. This is where exportarr's own tuning goes:\n\n  v2: `ENABLE_ADDITIONAL_METRICS`, `ENABLE_UNKNOWN_QUEUE_ITEMS`,\n      `PROWLARR__BACKFILL`, `PROWLARR__BACKFILL_SINCE_DATE`\n  v3: `DISABLE_QUALITY_METRICS`, `DISABLE_EPISODE_METRICS`,\n      `DISABLE_ALBUM_METRICS`, `DISABLE_HISTORY_METRICS`,\n      `DISABLE_WANTED_METRICS`, `REQUEST_TIMEOUT`, `LOG_FORMAT`\n\nEach major ignores the other's variables, so a values file can carry both\nacross an upgrade.",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "extraEnv"
+    },
+    "extraImages": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Every image the chart runs that is NOT `image` above - sidecars, init\ncontainers, the Redis an operator starts, a bootstrap job's kubectl.\n\nDeclaring them here lets `common.imageRef` resolve the string the pod spec\nneeds, and gives Flux image automation a values path to write to - so the\nresolved digest is committed back next to the tag and a bad image is\nrevertible with `git revert`.\n\n```yaml\nextraImages:\n  redis:\n    repository: quay.io/opstree/redis\n    tag: \"v7.0.15\"\n    digest: \"sha256:...\"   # maintained by Flux image automation\n```",
+      "required": [],
+      "title": "extraImages"
+    },
+    "global": {
+      "description": "Global values are values that can be accessed from any chart or subchart by exactly the same name.",
+      "required": [],
+      "title": "global",
+      "type": "object"
+    },
+    "hostNetwork": {
+      "default": false,
+      "description": "Run the pod in the host network namespace. Pair with `dnsPolicy:\nClusterFirstWithHostNet` if cluster DNS is still needed.",
+      "title": "hostNetwork",
+      "type": "boolean"
+    },
+    "image": {
+      "description": "The exportarr image. See\nhttps://github.com/onedr0p/exportarr/pkgs/container/exportarr.\n\nWARNING: v3 is a BREAKING release: it drops the `APIKEY` alias, config.xml\nparsing and basic auth, and turns the per-item metrics that v2 gated\nbehind `ENABLE_ADDITIONAL_METRICS` on by default. Nothing this chart sets\nitself depends on a v2-only behaviour - it only uses `URL`, `API_KEY` and\n`PORT`, which both majors read.",
+      "properties": {
+        "pullPolicy": {
+          "default": "IfNotPresent",
+          "title": "pullPolicy",
+          "type": "string"
+        },
+        "repository": {
+          "default": "ghcr.io/onedr0p/exportarr",
+          "title": "repository",
+          "type": "string"
+        },
+        "tag": {
+          "default": "",
+          "title": "tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy",
+        "tag"
+      ],
+      "title": "image",
+      "type": "object"
+    },
+    "ingress": {
+      "description": "No ingress. Nothing but Prometheus has a reason to reach this, and it\ndoes so over cluster DNS.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "hosts": {
+          "items": {
+            "required": []
+          },
+          "title": "hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "hosts"
+      ],
+      "title": "ingress",
+      "type": "object"
+    },
+    "jobs": {
+      "required": [],
+      "title": "jobs",
+      "type": "object"
+    },
+    "livenessProbe": {
+      "properties": {
+        "failureThreshold": {
+          "default": 3,
+          "title": "failureThreshold",
+          "type": "integer"
+        },
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthz",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "metrics",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds",
+        "failureThreshold"
+      ],
+      "title": "livenessProbe",
+      "type": "object"
+    },
+    "nodeSelector": {
+      "required": [],
+      "title": "nodeSelector",
+      "type": "object"
+    },
+    "persistence": {
+      "description": "Persistence configuration.\n\nThe MAP form (no `enabled` key at this level) takes one entry per volume,\nand the key is the volume name used in the pod:\n\n```yaml\npersistence:\n  config:\n    enabled: true\n    mountPath: /config\n    nfs: {server: nas.example.lan, path: /mnt/user/config_data/\u003capp\u003e}\n    size: 5Gi\n    backup: true\n```\n\nTwo backup flags, and they are NOT the same thing:\n\n  - `backup: true` adds the `backup: \"true\"` LABEL to the PVC. That makes\n    the claim selectable, and keeps the PVC object in the Velero backup so\n    a rebuilt cluster recreates and rebinds it. It says nothing about the\n    contents.\n  - `fsBackup` controls whether Velero's node-agent COPIES the contents, by\n    naming this volume in the pod's `backup.velero.io/backup-volumes`\n    annotation. Unset, it derives as `backup \u0026\u0026 nfs`, because an NFS static\n    PV is invisible to Longhorn (and therefore Velero's job), while a\n    Longhorn volume is already covered by Longhorn's own recurring backups.\n\nSet `fsBackup` explicitly only to override that rule. The single-claim form\nbelow (no key, just `enabled: true`) is legacy and does NOT read `backup` /\n`fsBackup` at all - setting either there is a silent no-op.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "persistence",
+      "type": "object"
+    },
+    "podAnnotations": {
+      "required": [],
+      "title": "podAnnotations",
+      "type": "object"
+    },
+    "podLabels": {
+      "required": [],
+      "title": "podLabels",
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "description": "The image is a static binary on distroless (v2) or scratch (v3), both\nrunning as 65532.",
+      "properties": {
+        "runAsGroup": {
+          "default": 65532,
+          "title": "runAsGroup",
+          "type": "integer"
+        },
+        "runAsNonRoot": {
+          "default": true,
+          "title": "runAsNonRoot",
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "default": 65532,
+          "title": "runAsUser",
+          "type": "integer"
+        },
+        "seccompProfile": {
+          "properties": {
+            "type": {
+              "default": "RuntimeDefault",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "seccompProfile",
+          "type": "object"
+        }
+      },
+      "required": [
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "seccompProfile"
+      ],
+      "title": "podSecurityContext",
+      "type": "object"
+    },
+    "prometheusRelease": {
+      "default": "kube-prometheus-stack",
+      "description": "The release label kube-prometheus-stack's Prometheus requires on every\nServiceMonitor (`serviceMonitorSelector.matchLabels.release`). Applied\nautomatically by `common.servicemonitor`; change it only if the stack is\never reinstalled under a different release name.",
+      "title": "prometheusRelease",
+      "type": "string"
+    },
+    "readinessProbe": {
+      "properties": {
+        "httpGet": {
+          "properties": {
+            "path": {
+              "default": "/healthz",
+              "title": "path",
+              "type": "string"
+            },
+            "port": {
+              "default": "metrics",
+              "title": "port",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "port"
+          ],
+          "title": "httpGet",
+          "type": "object"
+        },
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "default": 5,
+          "title": "timeoutSeconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "httpGet",
+        "periodSeconds",
+        "timeoutSeconds"
+      ],
+      "title": "readinessProbe",
+      "type": "object"
+    },
+    "replicaCount": {
+      "default": 1,
+      "description": "Single replica. A second one would double every request exportarr makes\nagainst the app, and Prometheus would scrape both.",
+      "title": "replicaCount",
+      "type": "integer"
+    },
+    "resources": {
+      "description": "Memory follows the largest API payload exportarr decodes - Radarr's\nmovie list, or Bazarr's episode walk. Deliberately NO cpu limit: a\nthrottled exporter turns into slow scrapes and timeouts, not savings.\n\n`GOMEMLIMIT` is set from the memory limit below, so the Go GC tightens\nbefore the kernel OOM-kills the container.",
+      "properties": {
+        "limits": {
+          "properties": {
+            "memory": {
+              "default": "256Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "memory"
+          ],
+          "title": "limits",
+          "type": "object"
+        },
+        "requests": {
+          "properties": {
+            "cpu": {
+              "default": "10m",
+              "title": "cpu",
+              "type": "string"
+            },
+            "memory": {
+              "default": "32Mi",
+              "title": "memory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "title": "requests",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "title": "resources",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Secret configuration, keyed by secret name.\n\n```yaml\nsecrets:\n  main:\n    type: Opaque\n    stringData:\n      username: admin\n    data:\n      password: base64encodedstring\n```",
+      "required": [],
+      "title": "secrets"
+    },
+    "securityContext": {
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "default": false,
+          "title": "allowPrivilegeEscalation",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "properties": {
+            "drop": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "title": "drop",
+              "type": "array"
+            }
+          },
+          "required": [
+            "drop"
+          ],
+          "title": "capabilities",
+          "type": "object"
+        },
+        "readOnlyRootFilesystem": {
+          "default": true,
+          "title": "readOnlyRootFilesystem",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowPrivilegeEscalation",
+        "readOnlyRootFilesystem",
+        "capabilities"
+      ],
+      "title": "securityContext",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "properties": {
+        "automount": {
+          "default": false,
+          "title": "automount",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "title": "create",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "automount"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "serviceMonitors": {
+      "description": "Prometheus Operator ServiceMonitor. ON by default - scraping is the\nonly thing this chart is for.\n\nexportarr queries the app on every scrape rather than on a timer of its\nown, so `interval` is also how often the app gets hit. Size it against\nthe scrape duration: Sonarr with ~400 series answers in ~2s plain, and in\n~26s with v2's `ENABLE_ADDITIONAL_METRICS` (two API calls per series, one\nafter another). `scrapeTimeout` must cover the worst scrape, and\n`interval` must be at least that.",
+      "properties": {
+        "main": {
+          "properties": {
+            "enabled": {
+              "default": true,
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "interval": {
+              "default": "60s",
+              "title": "interval",
+              "type": "string"
+            },
+            "path": {
+              "default": "/metrics",
+              "title": "path",
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "default": "30s",
+              "title": "scrapeTimeout",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "path",
+            "interval",
+            "scrapeTimeout"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "serviceMonitors",
+      "type": "object"
+    },
+    "services": {
+      "properties": {
+        "main": {
+          "properties": {
+            "ports": {
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "ports"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "main",
+          "type": "object"
+        }
+      },
+      "required": [
+        "main"
+      ],
+      "title": "services",
+      "type": "object"
+    },
+    "startupProbe": {
+      "description": "Startup probe for the primary container, passed through verbatim.",
+      "required": [],
+      "title": "startupProbe",
+      "type": "object"
+    },
+    "strategyType": {
+      "default": "RollingUpdate",
+      "description": "Deployment strategy type.",
+      "enum": [
+        "RollingUpdate",
+        "Recreate"
+      ],
+      "required": [],
+      "title": "strategyType"
+    },
+    "terminationGracePeriodSeconds": {
+      "default": "~",
+      "description": "Grace period for pod termination, in seconds. Unset uses the Kubernetes\ndefault (30s).",
+      "required": [],
+      "title": "terminationGracePeriodSeconds",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tolerations": {
+      "items": {
+        "required": []
+      },
+      "title": "tolerations",
+      "type": "array"
+    },
+    "url": {
+      "default": "",
+      "description": "Full URL of the app, reachable from this pod. Empty derives\n`http://\u003capp\u003e:\u003cthe app's default port\u003e`, i.e. a Service named after the app\nin this release's own namespace.\n\nUse an in-cluster Service, not a public hostname: the scrape should not\ndepend on the gateway, and an auth proxy in front of the public route\nwould answer with a login page.\n\nThis also becomes the `url` label on every metric exportarr emits.",
+      "title": "url",
+      "type": "string"
+    },
+    "volumeMounts": {
+      "description": "Volume mounts for the primary container.\n\n```yaml\nvolumeMounts:\n  - name: config\n    mountPath: /config\n  - name: data\n    mountPath: /data\n```",
+      "items": {
+        "additionalProperties": true,
+        "required": [],
+        "type": "object"
+      },
+      "required": [],
+      "title": "volumeMounts"
+    },
+    "volumes": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Volume configuration, keyed by volume name.\n\n```yaml\nvolumes:\n  config:\n    type: nfs\n    nfs:\n      path: /mnt/user/config_data/...\n      server: nas.example.lan\n  data:\n    type: pvc\n    persistentVolumeClaim:\n      claimName: data-pvc\n```",
+      "required": [],
+      "title": "volumes"
+    }
+  },
+  "required": [
+    "image",
+    "url",
+    "apiKey",
+    "replicaCount",
+    "services",
+    "serviceMonitors",
+    "ingress",
+    "enableServiceLinks",
+    "livenessProbe",
+    "readinessProbe",
+    "serviceAccount",
+    "podSecurityContext",
+    "securityContext",
+    "resources",
+    "autoscaling",
+    "nodeSelector",
+    "tolerations",
+    "affinity",
+    "podAnnotations",
+    "podLabels"
+  ],
+  "type": "object"
+}
