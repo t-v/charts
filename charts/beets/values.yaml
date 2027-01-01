@@ -147,6 +147,55 @@ configMaps:
             return None
 
 
+
+        # One LRC line can carry several stamps ([00:12.00][01:30.00]chorus), and
+        # tag lines ([ar:...], [offset:...]) are not lyrics.
+        STAMP = re.compile(r"\[(\d+):(\d+)(?:[.:](\d+))?\]")
+        LRC_TAG = re.compile(r"^\s*\[[a-zA-Z#]+:[^\]]*\]\s*$")
+
+
+        def lyrics_key(text):
+            """Reduce lyrics to what a player shows, so a reformat is not a change.
+
+            Jellyfin's lyrics saver rewrites every .lrc it touches: no space after
+            each stamp, trailing spaces trimmed, and the empty timed lines (the
+            markers for an instrumental break) dropped or hoisted to the top. The
+            words and their timing are untouched. Compared byte for byte, that
+            rewrite looked like new lyrics, so the tag was re-embedded - which
+            rewrites the audio file, and Navidrome then rescans the album one
+            folder at a time. On a multi-disc album that leaves it showing one
+            disc's song count and cover until a full rescan.
+
+            Still a change: a different word, a different line, or a timestamp on a
+            sung line that moved by a centisecond or more. Plain lyrics compare
+            line by line, ignoring whitespace.
+            """
+            lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            if not any(TIMESTAMP.match(ln) for ln in lines):
+                return ("plain", tuple(" ".join(ln.split()) for ln in lines if ln.strip()))
+            timed = []
+            for ln in lines:
+                if not ln.strip() or LRC_TAG.match(ln):
+                    continue
+                stamps = []
+                rest = ln.strip()
+                while True:
+                    m = STAMP.match(rest)
+                    if not m:
+                        break
+                    frac = (m.group(3) or "0")[:3].ljust(3, "0")
+                    # in centiseconds, so [00:01.5], [00:01.50] and [00:01.500] agree
+                    stamps.append(int(m.group(1)) * 6000 + int(m.group(2)) * 100 + int(frac) // 10)
+                    rest = rest[m.end():]
+                words = " ".join(rest.split())
+                if not words:
+                    continue
+                for s in stamps or [None]:
+                    timed.append((s, words))
+            timed.sort(key=lambda t: (t[0] is None, t[0] or 0, t[1]))
+            return ("timed", tuple(timed))
+
+
         def writes_done():
             return counts["sidecars_written"] + counts["tags_embedded"]
 
@@ -243,7 +292,7 @@ configMaps:
                     continue
 
                 current = (media.lyrics or "").strip()
-                if current == text and not FORCE:
+                if not FORCE and lyrics_key(current) == lyrics_key(text):
                     counts["already_current"] += 1
                     continue
 
