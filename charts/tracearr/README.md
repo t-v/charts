@@ -71,7 +71,6 @@ Kubernetes: `>=1.23.0-0`
 | readinessProbe.periodSeconds | int | `10` |  |
 | readinessProbe.timeoutSeconds | int | `5` |  |
 | redis | object | see values.yaml | Redis, tuned for BullMQ (noeviction, AOF). See the comment above. |
-| resources.limits.cpu | string | `"2"` |  |
 | resources.limits.memory | string | `"1Gi"` |  |
 | resources.requests.cpu | string | `"250m"` |  |
 | resources.requests.memory | string | `"512Mi"` |  |

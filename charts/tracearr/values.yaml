@@ -187,12 +187,13 @@ serviceAccount:
   create: true
   automount: true
 
+# No cpu limit: a CPU limit throttles Node's event loop during bursts (stream
+# polling, thumbnail work) without protecting anything a request does not.
 resources:
   requests:
     cpu: 250m
     memory: 512Mi
   limits:
-    cpu: "2"
     memory: 1Gi
 
 autoscaling:
