@@ -315,6 +315,42 @@
       "title": "prometheusRelease",
       "type": "string"
     },
+    "prometheusRule": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Ship two alerts for this release: ExportarrScrapeFailing and\nExportarrTargetMissing. See templates/prometheusrule.yaml for why there\nare two and how the first spans both exportarr majors.",
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "for": {
+          "default": "15m",
+          "description": "How long a failure must last before ExportarrScrapeFailing fires.\nCovers an app restart (Recreate, slow startup) without paging for it.",
+          "title": "for",
+          "type": "string"
+        },
+        "missingFor": {
+          "default": "30m",
+          "description": "How long the target must be absent before ExportarrTargetMissing\nfires. Longer than `for`: this is a wiring fault, not an outage.",
+          "title": "missingFor",
+          "type": "string"
+        },
+        "severity": {
+          "default": "warning",
+          "description": "Alert severity label.",
+          "title": "severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "for",
+        "missingFor",
+        "severity"
+      ],
+      "title": "prometheusRule",
+      "type": "object"
+    },
     "readinessProbe": {
       "properties": {
         "periodSeconds": {
@@ -612,6 +648,7 @@
     "replicaCount",
     "services",
     "serviceMonitors",
+    "prometheusRule",
     "ingress",
     "enableServiceLinks",
     "livenessProbe",

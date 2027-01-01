@@ -49,6 +49,10 @@ Kubernetes: `>=1.23.0-0`
 | podSecurityContext.runAsNonRoot | bool | `true` |  |
 | podSecurityContext.runAsUser | int | `65532` |  |
 | podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| prometheusRule.enabled | bool | `true` | Ship two alerts for this release: ExportarrScrapeFailing and ExportarrTargetMissing. See templates/prometheusrule.yaml for why there are two and how the first spans both exportarr majors. |
+| prometheusRule.for | string | `"15m"` | How long a failure must last before ExportarrScrapeFailing fires. Covers an app restart (Recreate, slow startup) without paging for it. |
+| prometheusRule.missingFor | string | `"30m"` | How long the target must be absent before ExportarrTargetMissing fires. Longer than `for`: this is a wiring fault, not an outage. |
+| prometheusRule.severity | string | `"warning"` | Alert severity label. |
 | readinessProbe.periodSeconds | int | `10` |  |
 | readinessProbe.tcpSocket.port | string | `"metrics"` |  |
 | readinessProbe.timeoutSeconds | int | `5` |  |

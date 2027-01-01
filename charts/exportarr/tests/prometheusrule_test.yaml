@@ -1,0 +1,57 @@
+suite: exportarr prometheusrule
+templates:
+  - templates/prometheusrule.yaml
+release:
+  name: exportarr
+  namespace: sonarr
+set:
+  app: sonarr
+tests:
+  - it: renders a PrometheusRule carrying the release label Prometheus selects on
+    asserts:
+      - isKind:
+          of: PrometheusRule
+      - equal:
+          path: metadata.labels.release
+          value: kube-prometheus-stack
+
+  - it: catches both failure styles in one rule, v2's up == 0 and v3's collector_error
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: ExportarrScrapeFailing
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: 'up\{job="exportarr", namespace="sonarr"\} == 0'
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: '__name__=~"sonarr_\(\.\+_\)\?collector_error"\} > 0'
+
+  - it: alerts when the target disappears, which would silence the rule above
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[1].alert
+          value: ExportarrTargetMissing
+      - equal:
+          path: spec.groups[0].rules[1].expr
+          value: |
+            absent(up{job="exportarr", namespace="sonarr"})
+
+  - it: takes its timing and severity from values
+    set:
+      prometheusRule.for: 5m
+      prometheusRule.severity: critical
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].for
+          value: 5m
+      - equal:
+          path: spec.groups[0].rules[0].labels.severity
+          value: critical
+
+  - it: renders nothing when disabled
+    set:
+      prometheusRule.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

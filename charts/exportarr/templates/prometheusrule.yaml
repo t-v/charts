@@ -1,0 +1,72 @@
+{{- /*
+Alerts for THIS release's exporter, shipped beside its ServiceMonitor so a
+release that is scraped is also watched.
+
+Two rules, because exportarr reports a failure two different ways depending
+on its major version, and a third way can hide both:
+
+  v2  a collector error fails the WHOLE scrape (HTTP 500) -> up == 0
+  v3  the scrape succeeds, the failing collector sets
+      <app>_collector_error or <app>_<part>_collector_error to 1
+  --  no target at all (ServiceMonitor not selected, Service gone) -> no
+      `up` series, so neither of the above can ever fire
+
+ExportarrScrapeFailing covers the first two in one expression, so it keeps
+working across the v2 -> v3 upgrade with no edit. ExportarrTargetMissing
+covers the third.
+
+Both are scoped to this release's job and namespace, so N releases give N
+independent alerts rather than one that goes quiet when any one is fine.
+*/ -}}
+{{- if .Values.prometheusRule.enabled }}
+{{- $job := include "common.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $app := .Values.app -}}
+{{- $sel := printf "job=%q, namespace=%q" $job $ns -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "common.fullname" . }}
+  labels:
+    {{- include "common.labels" . | nindent 4 }}
+    {{- /* Prometheus selects rules on this label, the same as ServiceMonitors.
+           Without it the rule is accepted and never evaluated. */}}
+    release: {{ .Values.prometheusRelease | default "kube-prometheus-stack" }}
+spec:
+  groups:
+    - name: exportarr.{{ $app }}.{{ $ns }}
+      rules:
+        - alert: ExportarrScrapeFailing
+          expr: |
+            max by (namespace) (up{ {{- $sel -}} } == 0)
+            or
+            max by (namespace) ({ {{- $sel }}, __name__=~"{{ $app }}_(.+_)?collector_error"} > 0)
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+            app: {{ $app }}
+          annotations:
+            summary: '{{ title $app }} metrics are failing in {{ "{{" }} $labels.namespace {{ "}}" }}'
+            description: >-
+              exportarr could not read {{ title $app }} at {{ include "exportarr.url" . }}
+              for {{ .Values.prometheusRule.for }}. Usually {{ title $app }} itself is
+              down or restarting; otherwise its API key changed (401 in the
+              exporter log) or the URL is wrong. `kubectl -n {{ $ns }} logs
+              deploy/{{ $job }}` names the failing endpoint.
+
+        - alert: ExportarrTargetMissing
+          expr: |
+            absent(up{ {{- $sel -}} })
+          for: {{ .Values.prometheusRule.missingFor }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+            app: {{ $app }}
+          annotations:
+            summary: 'Prometheus is not scraping exportarr for {{ title $app }} in {{ $ns }}'
+            description: >-
+              There has been no `up` series for job {{ $job }} in {{ $ns }} for
+              {{ .Values.prometheusRule.missingFor }}, so ExportarrScrapeFailing
+              cannot fire either. Check that the ServiceMonitor still carries
+              the `release` label Prometheus selects on, and that the Service
+              has endpoints.
+{{- end }}

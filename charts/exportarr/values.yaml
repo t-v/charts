@@ -107,6 +107,20 @@ serviceMonitors:
     interval: 60s
     scrapeTimeout: 30s
 
+prometheusRule:
+  # -- Ship two alerts for this release: ExportarrScrapeFailing and
+  # ExportarrTargetMissing. See templates/prometheusrule.yaml for why there
+  # are two and how the first spans both exportarr majors.
+  enabled: true
+  # -- How long a failure must last before ExportarrScrapeFailing fires.
+  # Covers an app restart (Recreate, slow startup) without paging for it.
+  for: 15m
+  # -- How long the target must be absent before ExportarrTargetMissing
+  # fires. Longer than `for`: this is a wiring fault, not an outage.
+  missingFor: 30m
+  # -- Alert severity label.
+  severity: warning
+
 # -- No ingress. Nothing but Prometheus has a reason to reach this, and it
 # does so over cluster DNS.
 ingress:
