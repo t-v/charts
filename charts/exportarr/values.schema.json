@@ -196,19 +196,20 @@
       "type": "object"
     },
     "livenessProbe": {
+      "description": "TCP, not `httpGet: /healthz`. exportarr v2 records `\u003capp\u003e_scrape_duration_seconds`\nas the duration of the LAST HTTP request it served, probes included, so\nwith HTTP probes the gauge reads ~20us - the /healthz answer - instead of\nthe real scrape. Seen on Sonarr: 0.00002s exported, 3.8s measured by\nPrometheus. /healthz is a constant 200 anyway; an open port says as much.",
       "properties": {
         "failureThreshold": {
           "default": 3,
           "title": "failureThreshold",
           "type": "integer"
         },
-        "httpGet": {
+        "periodSeconds": {
+          "default": 30,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "tcpSocket": {
           "properties": {
-            "path": {
-              "default": "/healthz",
-              "title": "path",
-              "type": "string"
-            },
             "port": {
               "default": "metrics",
               "title": "port",
@@ -216,16 +217,10 @@
             }
           },
           "required": [
-            "path",
             "port"
           ],
-          "title": "httpGet",
+          "title": "tcpSocket",
           "type": "object"
-        },
-        "periodSeconds": {
-          "default": 30,
-          "title": "periodSeconds",
-          "type": "integer"
         },
         "timeoutSeconds": {
           "default": 5,
@@ -234,7 +229,7 @@
         }
       },
       "required": [
-        "httpGet",
+        "tcpSocket",
         "periodSeconds",
         "timeoutSeconds",
         "failureThreshold"
@@ -322,13 +317,13 @@
     },
     "readinessProbe": {
       "properties": {
-        "httpGet": {
+        "periodSeconds": {
+          "default": 10,
+          "title": "periodSeconds",
+          "type": "integer"
+        },
+        "tcpSocket": {
           "properties": {
-            "path": {
-              "default": "/healthz",
-              "title": "path",
-              "type": "string"
-            },
             "port": {
               "default": "metrics",
               "title": "port",
@@ -336,16 +331,10 @@
             }
           },
           "required": [
-            "path",
             "port"
           ],
-          "title": "httpGet",
+          "title": "tcpSocket",
           "type": "object"
-        },
-        "periodSeconds": {
-          "default": 10,
-          "title": "periodSeconds",
-          "type": "integer"
         },
         "timeoutSeconds": {
           "default": 5,
@@ -354,7 +343,7 @@
         }
       },
       "required": [
-        "httpGet",
+        "tcpSocket",
         "periodSeconds",
         "timeoutSeconds"
       ],

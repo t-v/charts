@@ -39,9 +39,8 @@ Kubernetes: `>=1.23.0-0`
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"ghcr.io/onedr0p/exportarr","tag":""}` | The exportarr image. See https://github.com/onedr0p/exportarr/pkgs/container/exportarr.  WARNING: v3 is a BREAKING release: it drops the `APIKEY` alias, config.xml parsing and basic auth, and turns the per-item metrics that v2 gated behind `ENABLE_ADDITIONAL_METRICS` on by default. Nothing this chart sets itself depends on a v2-only behaviour - it only uses `URL`, `API_KEY` and `PORT`, which both majors read. |
 | ingress | object | `{"enabled":false,"hosts":[]}` | No ingress. Nothing but Prometheus has a reason to reach this, and it does so over cluster DNS. |
 | livenessProbe.failureThreshold | int | `3` |  |
-| livenessProbe.httpGet.path | string | `"/healthz"` |  |
-| livenessProbe.httpGet.port | string | `"metrics"` |  |
 | livenessProbe.periodSeconds | int | `30` |  |
+| livenessProbe.tcpSocket.port | string | `"metrics"` |  |
 | livenessProbe.timeoutSeconds | int | `5` |  |
 | nodeSelector | object | `{}` |  |
 | podAnnotations | object | `{}` |  |
@@ -50,9 +49,8 @@ Kubernetes: `>=1.23.0-0`
 | podSecurityContext.runAsNonRoot | bool | `true` |  |
 | podSecurityContext.runAsUser | int | `65532` |  |
 | podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
-| readinessProbe.httpGet.path | string | `"/healthz"` |  |
-| readinessProbe.httpGet.port | string | `"metrics"` |  |
 | readinessProbe.periodSeconds | int | `10` |  |
+| readinessProbe.tcpSocket.port | string | `"metrics"` |  |
 | readinessProbe.timeoutSeconds | int | `5` |  |
 | replicaCount | int | `1` |  |
 | resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Memory follows the largest API payload exportarr decodes - Radarr's movie list, or Bazarr's episode walk. Deliberately NO cpu limit: a throttled exporter turns into slow scrapes and timeouts, not savings.  `GOMEMLIMIT` is set from the memory limit below, so the Go GC tightens before the kernel OOM-kills the container. |

@@ -89,6 +89,17 @@ tests:
               resourceFieldRef:
                 resource: limits.memory
 
+  - it: probes over TCP so probe requests do not overwrite the v2 scrape-duration gauge
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: metrics
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: metrics
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+
   - it: turns off service links so the namespace's Services do not leak into its config
     asserts:
       - equal:

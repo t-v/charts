@@ -119,16 +119,19 @@ ingress:
 # and off so it stays that way.
 enableServiceLinks: false
 
+# TCP, not `httpGet: /healthz`. exportarr v2 records `<app>_scrape_duration_seconds`
+# as the duration of the LAST HTTP request it served, probes included, so
+# with HTTP probes the gauge reads ~20us - the /healthz answer - instead of
+# the real scrape. Seen on Sonarr: 0.00002s exported, 3.8s measured by
+# Prometheus. /healthz is a constant 200 anyway; an open port says as much.
 livenessProbe:
-  httpGet:
-    path: /healthz
+  tcpSocket:
     port: metrics
   periodSeconds: 30
   timeoutSeconds: 5
   failureThreshold: 3
 readinessProbe:
-  httpGet:
-    path: /healthz
+  tcpSocket:
     port: metrics
   periodSeconds: 10
   timeoutSeconds: 5
